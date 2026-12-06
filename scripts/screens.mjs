@@ -543,7 +543,15 @@ const SCREENS = [
       },
     },
   ],
-  ['training-feed', '/feed'],
+  [
+    'training-feed',
+    {
+      from: '/feed',
+      async sheet(page) {
+        await page.evaluate(() => scrollTo(0, 0))
+      },
+    },
+  ],
   ['training', { from: '/feed', link: 'a[href^="/activity/"]:has(.pill:text-is("Training"))' }],
   // a match logged from scratch and rated: the number counting up on the gold tile. Last, since it saves a match.
   [
