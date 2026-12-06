@@ -204,7 +204,8 @@ function Tick({ r, onClick }: { r: Row; onClick: () => void }) {
 const labelTone = (r: Row) => (r.s.kind === 'warmup' ? 'text-z1' : r.s.kind === 'drop' ? 'text-strength' : r.best ? 'text-football' : r.s.done ? 'text-fg' : 'text-fg-3')
 const kindLabel = (s: SetEntry) => `${KIND_WORD[s.kind]}. Tap for a ${KIND_WORD[NEXT_KIND[s.kind]].toLowerCase()}`
 const lastText = (ex: Exercise, r: Row) => (r.previous ? setText(ex, r.previous).replace(' reps', '') : '')
-const weightHint = (ex: Exercise, r: Row) => (r.phKg !== undefined ? fmtKg(r.phKg) : ex.kind === 'weighted-bodyweight' ? '0' : '')
+// with nothing planned, weight added to you is none, and so is a warm-up or a drop set on a bar: bodyweight
+const weightHint = (ex: Exercise, r: Row) => (r.phKg !== undefined ? fmtKg(r.phKg) : ex.kind === 'weighted-bodyweight' || r.s.kind === 'warmup' || r.s.kind === 'drop' ? '0' : '')
 
 /** how tall each plate is drawn: the big ones tall, the change small */
 const PLATE: Record<number, string> = { 25: 'h-[46px]', 20: 'h-[42px]', 15: 'h-[38px]', 10: 'h-8', 5: 'h-[25px]', 2.5: 'h-5', 1.25: 'h-[17px]' }

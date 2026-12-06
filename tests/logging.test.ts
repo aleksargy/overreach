@@ -299,3 +299,29 @@ test('a card moves as one and splits into a card each', () => {
   assert.deepEqual(ids(split), ['chin', 'dips*', 'curl*'])
   assert.equal(split[1].superset, split[2].superset)
 })
+
+test('a set loaded lighter than planned asks for no more than the top of its range', () => {
+  // Alex's back squat as a 5–8 pyramid: 80 × 6, 80 × 6, 70 × 10 last time. He loaded 80 again for the second set and
+  // then 60 for the third, which was placed at 72.5 × 9 under it: 17 by an estimated max, the top of the range is 12
+  const sq: Exercise = { ...squat, pyramid: true }
+  const before = [session(7, [sq, [set(80, 6), set(80, 6), set(70, 10)]])]
+  const rows = rowsFor(sq, [todo({ kg: 80, reps: 7 }), todo({ kg: 80 }), todo({ kg: 60 })], before)
+  assert.deepEqual(says(rows[2]), ['3', 60, 12])
+  // straight sets: 60 × 9 planned, 45 loaded, the top of the range (10), not 15
+  const bench60 = [session(7, [bench, [set(60, 9), set(60, 8), set(60, 8)]])]
+  assert.deepEqual(rowsFor(bench, [todo({ kg: 45 }), todo(), todo()], bench60).map(says), [
+    ['1', 45, 10],
+    ['2', 45, 10],
+    ['3', 45, 10],
+  ])
+  // heavier than planned, the reps still come down with it
+  assert.deepEqual(says(rowsFor(bench, [todo({ kg: 65 })], bench60)[0]), ['1', 65, 6])
+})
+
+test('a warm-up or a drop set on a bar can be bodyweight; a set that counts needs its weight', () => {
+  const before = [session(7, [squat, [set(80, 6), set(80, 6), set(40, 10, 'drop')]])]
+  const rows = rowsFor(squat, [todo(), todo(), todo({ kind: 'drop', kg: 0, reps: 15 }), todo({ kind: 'warmup', reps: 10 })], before)
+  assert.deepEqual(tickOf(squat, rows[2]), { patch: { done: true } })
+  assert.deepEqual(tickOf(squat, rows[3]), { patch: { done: true } })
+  assert.deepEqual(tickOf(squat, { ...rows[0], s: { ...rows[0].s, kg: 0 } }), { missing: 'weight' })
+})
