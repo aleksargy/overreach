@@ -106,6 +106,13 @@ GitHub Actions does the deploying, so a deploy only happens after the checks pas
 - **The Netlify token expires** on the date you chose. Make a new one and run `gh secret set NETLIFY_AUTH_TOKEN` again.
 - **Your data:** what you type is copied to the server a few seconds after each change. Settings, Export a backup gives you a file as well, and Restore from a backup adds one back.
 - **Dependabot** opens one grouped update a month. Merge it when `check` passes.
+- **Vienna's streets** for fog of war are a copy, in `src/data/vienna.txt`. Run `node scripts/vienna.mjs` now and then to bring them up to date from OpenStreetMap and the city's open data, and commit the file.
+
+## Map data
+
+- Country lines: [Natural Earth](https://www.naturalearthdata.com/), public domain (`src/data/countries.txt`, from `scripts/countries.mjs`).
+- Vienna's streets: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, under the Open Database License (`src/data/vienna.txt`, from `scripts/vienna.mjs` through the Overpass API).
+- Vienna's districts: Stadt Wien – [data.wien.gv.at](https://data.wien.gv.at), CC BY 4.0 (in the same file).
 
 ## Working on it
 
