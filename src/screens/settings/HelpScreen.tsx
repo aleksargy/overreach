@@ -15,6 +15,7 @@ const TOPICS: { key: string; title: string; lines: string[] }[] = [
     lines: [
       'Each exercise has a rep range and one working weight: your heaviest working set. Warm-ups don’t count.',
       'Lighter sets before your first at the working weight are your ramp up to it. They keep their weight and reps, and don’t move the target.',
+      'A heavier set three reps or more short of the range, done beside two or more sets at one lighter weight that made it, was a go at more weight: your working weight stays the lighter one.',
       'Your weakest set aims for one more rep than last time, and the others for at least what they did.',
       'Each week (Monday to Sunday) counts once, as your best session of a lift that week. Do a lift twice in a week and it goes on from the better one, so a tired second go doesn’t pull it down.',
       'Every set at the top of the range: the weight goes up a step, or more if a step would leave you over the top. The reps start again from what that weight should leave you, never under the bottom of the range.',
@@ -39,7 +40,8 @@ const TOPICS: { key: string; title: string; lines: string[] }[] = [
     key: 'log',
     title: 'In the logger',
     lines: [
-      'The reps follow the weight: change it on a set and its reps change with it, the sets under it in a pyramid are placed again under it, and the other lift on the belt takes it too.',
+      'The reps follow the weight: change it on a set and its reps change with it (lighter, never past the top of the set’s range), the sets under it in a pyramid are placed again under it, and the other lift on the belt takes it too.',
+      'A warm-up or a drop set on a lift with weight can be bodyweight: type 0.',
       'Lifts on one belt are logged a round at a time, with one box for the belt: type it once and it goes on each of them. Split, behind ⋯, gives each its own card again.',
       'Tap a set’s number (in a round, the lift’s tag) to make it a warm-up (W) or a drop set (D). A drop set starts a fifth lighter, or as far down as last time. Warm-ups and drop sets count as work but never move a target or set a best.',
       'On a barbell lift the plates drawn are what goes on each side for your next set, on a 20 kg bar.',

@@ -157,6 +157,23 @@ export function doneWith(workouts: Workout[], exerciseId: string, workoutId: str
 /** The sets the targets go on, in order: not warm-ups, and not drop sets. */
 export const mainSets = (sets: SetEntry[]) => sets.filter((s) => s.kind !== 'warmup' && s.kind !== 'drop')
 const work = mainSets
+
+/**
+ * A session's sets that count without a go at more weight: a set heavier than any that made the range and three reps
+ * or more short of it, when two or more sets at one lighter weight made the range. Those are the working sets, and the
+ * heavier one was a try (Alex did 10 × 10, 10 × 12 on his tri press, then 12.5 for 3: 12.5 isn't his working weight,
+ * and the 10s aren't a ramp up to it). A ramp, one set at each weight on the way up, is left as it is.
+ */
+export function withoutTries(ex: Pick<Exercise, 'kind' | 'repRange'>, sets: SetEntry[]): SetEntry[] {
+  if (!loaded(ex)) return sets
+  const [lo] = ex.repRange
+  const made = sets.filter((s) => (s.reps ?? 0) >= lo)
+  const kgs = made.map((s) => s.kg ?? 0)
+  if (!kgs.some((kg, i) => kgs.indexOf(kg) !== i)) return sets
+  const top = Math.max(...kgs)
+  const kept = sets.filter((s) => !((s.kg ?? 0) > top && (s.reps ?? 0) <= lo - FAR))
+  return kept.length === sets.length ? sets : kept
+}
 const countOf = (ex: Pick<Exercise, 'kind'>, s: SetEntry) => (ex.kind === 'duration' ? (s.secs ?? 0) : (s.reps ?? 0))
 
 /** The most you moved in a session: the heaviest working set of a loaded lift, the most reps or the longest hold of anything else. */
@@ -226,10 +243,10 @@ export function breakDays(history: ExerciseSession[]): number {
 }
 
 /** The latest sessions at `kg`, newest first, as long as they stayed at that weight: the weakest set there, and the average. */
-function atWeight(history: ExerciseSession[], kg: number, n: number): { least: number; mean: number }[] {
+function atWeight(ex: Exercise, history: ExerciseSession[], kg: number, n: number): { least: number; mean: number }[] {
   const out: { least: number; mean: number }[] = []
   for (const h of history.slice(0, n)) {
-    const sets = work(h.sets)
+    const sets = withoutTries(ex, work(h.sets))
     if (!sets.length || Math.max(...sets.map((s) => s.kg ?? 0)) !== kg) break
     const reps = sets.filter((s) => (s.kg ?? 0) === kg).map((s) => s.reps ?? 0)
     out.push({ least: Math.min(...reps), mean: reps.reduce((a, b) => a + b, 0) / reps.length })
@@ -256,7 +273,7 @@ export const mondayOf = (d: Date | string) => isoDay(startOfWeek(typeof d === 's
 function better(ex: Exercise, a: ExerciseSession, b: ExerciseSession, bodyKg = 0): ExerciseSession {
   const [lo] = ex.repRange
   const rank = (h: ExerciseSession) => {
-    const main = work(h.sets)
+    const main = withoutTries(ex, work(h.sets))
     if (!main.length) return { ok: false, kg: 0, least: 0, mean: 0, max: -1 }
     const kg = loaded(ex) ? topOf(ex, main) : 0
     const counts = (loaded(ex) ? main.slice(rampOf(main, kg)).filter((s) => (s.kg ?? 0) === kg) : main).map((s) => countOf(ex, s))
@@ -304,7 +321,8 @@ export function targetFor(ex: Exercise, sessions: ExerciseSession[], o: TargetOp
   // each week counts once, as its best session: a tired second go in a week doesn't pull the target down, and the
   // rules that back off count weeks, not sessions
   const history = weeksOf(ex, sessions, o.bodyKg)
-  const sets = work(history[0]?.sets ?? [])
+  // a go at more weight that fell well short isn't the working weight
+  const sets = withoutTries(ex, work(history[0]?.sets ?? []))
   if (!sets.length) return { move: 'first', count: lo, perSet: [], note: '' }
   if (ex.pyramid && loaded(ex)) return pyramidTarget(ex, history, sessions, o)
 
@@ -380,7 +398,7 @@ export function targetFor(ex: Exercise, sessions: ExerciseSession[], o: TargetOp
   // last two no better (on average a set) than the worse of the first two: the next step if it's in reach, at the
   // reps it should leave you, and otherwise a tenth off. (Two weeks was too quick to call: replayed, someone
   // gaining a rep a set every couple of months had a tenth taken off every six or seven weeks, with nothing wrong.)
-  const recent = atWeight(history, kg, STUCK)
+  const recent = atWeight(ex, history, kg, STUCK)
   const under = recent.length >= 2 && recent[0].least < lo && recent[1].least < lo
   const stalled = recent.length === STUCK && Math.max(recent[0].mean, recent[1].mean) <= Math.min(recent[STUCK - 2].mean, recent[STUCK - 1].mean)
   if (under || (stalled && least < hi)) {
@@ -441,8 +459,8 @@ export const pyramidStep = (ex: Pick<Exercise, 'increment' | 'kind'>, kg: number
  * A session's reverse pyramid: its sets from the top one on. Lighter sets before the top set were a warm-up to it
  * (marked or not, or a ramp from before you ran it as a pyramid), so they aren't its sets.
  */
-export const pyramidOf = (ex: Pick<Exercise, 'kind'>, sets: SetEntry[]) => {
-  const main = work(sets)
+export const pyramidOf = (ex: Pick<Exercise, 'kind' | 'repRange'>, sets: SetEntry[]) => {
+  const main = withoutTries(ex, work(sets))
   return main.slice(rampOf(main, topOf(ex, main)))
 }
 
@@ -624,7 +642,7 @@ export function planFor(items: PlanItem[], exercises: Map<string, Exercise>, wor
     const members = group.map((a) => {
       const { ex, sets, sessions, target } = rows[a]!
       const best = weeksOf(ex, sessions, bodyKg)[0]
-      return { ex, sets, target, last: ex.pyramid ? pyramidOf(ex, best.sets) : work(best.sets) }
+      return { ex, sets, target, last: ex.pyramid ? pyramidOf(ex, best.sets) : withoutTries(ex, work(best.sets)) }
     })
     shareBelt(members, bodyKg).forEach((t, n) => (out[group[n]] = t))
   })
@@ -768,12 +786,12 @@ export function targetText(ex: Exercise, t: Target): string {
   return `${t.kg ? `${fmtKg(t.kg)} kg` : '?'} × ${t.count}`
 }
 
-/** "72.5 × 8", "+10 × 6", "12 reps", "45 s" */
+/** "72.5 × 8", "+10 × 6", "12 reps", "45 s"; "BW × 15" for a set with no weight on it (a drop set to bodyweight squats). */
 export function setText(ex: Pick<Exercise, 'kind'>, s: SetEntry): string {
   if (ex.kind === 'duration') return `${s.secs ?? 0} s`
   if (ex.kind === 'bodyweight') return `${s.reps ?? 0} reps`
-  if (ex.kind === 'weighted-bodyweight') return s.kg ? `+${fmtKg(s.kg)} × ${s.reps ?? 0}` : `BW × ${s.reps ?? 0}`
-  return `${fmtKg(s.kg ?? 0)} × ${s.reps ?? 0}`
+  if (!s.kg) return `BW × ${s.reps ?? 0}`
+  return ex.kind === 'weighted-bodyweight' ? `+${fmtKg(s.kg)} × ${s.reps ?? 0}` : `${fmtKg(s.kg)} × ${s.reps ?? 0}`
 }
 
 /** A session's working sets on one line: "60 × 8, 8, 7", or set by set when the weight changed, and any drop sets after: "+ 50 × 8". */
@@ -785,7 +803,7 @@ export function setsLine(ex: Pick<Exercise, 'kind'>, sets: SetEntry[]): string {
 function mainLine(ex: Pick<Exercise, 'kind'>, w: SetEntry[]): string {
   if (!w.length) return ''
   if (loaded(ex) && w.every((s) => s.kg === w[0].kg))
-    return `${ex.kind === 'weighted-bodyweight' ? (w[0].kg ? `+${fmtKg(w[0].kg)}` : 'BW') : fmtKg(w[0].kg ?? 0)} × ${w.map((s) => s.reps ?? 0).join(', ')}`
+    return `${!w[0].kg ? 'BW' : ex.kind === 'weighted-bodyweight' ? `+${fmtKg(w[0].kg)}` : fmtKg(w[0].kg)} × ${w.map((s) => s.reps ?? 0).join(', ')}`
   if (!loaded(ex)) return `${w.map((s) => countOf(ex, s)).join(', ')}${ex.kind === 'duration' ? ' s' : ''}`
   return w.map((s) => setText(ex, s)).join(', ')
 }
