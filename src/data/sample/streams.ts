@@ -8,6 +8,8 @@ import { rng, type Rng } from '../../lib/rng'
 import type { Format, Lap, Stream } from '../types'
 
 export const HOME = { lat: 51.4816, lon: -0.1205 }
+/** where the sample runner goes for a week now and then, so the run map has somewhere away from home to find */
+export const AWAY = { lat: 38.7108, lon: -9.1446 }
 /** where the Saturday parkrun starts */
 const PARK = { lat: HOME.lat + 0.009, lon: HOME.lon - 0.015 }
 const HR_MAX = 192
@@ -120,6 +122,8 @@ export interface RunDay {
   afterFootballH?: number
   /** minutes of steady running before heart rate starts to climb */
   holdMin: number
+  /** on holiday: where the run starts instead of home */
+  away?: { lat: number; lon: number }
 }
 
 export function runPlan(kind: string, r: Rng, day: RunDay): Seg[] {
@@ -165,7 +169,7 @@ export function runStream(id: string, kind: string, day: RunDay): { stream: Stre
   // a long run goes round the 8 km loop first, so it shares a stretch with every 8 km run; its own loop is still drawn, so its hills stay put
   const shape = kind === 'long' ? longRoute(total) : own
   const path = { ...shape, cum: polyLength(shape.xs, shape.ys) }
-  const origin = kind === 'race' ? PARK : HOME
+  const origin = day.away ?? (kind === 'race' ? PARK : HOME)
   // rolling road terrain; the track is flat
   const hill = onTrack
     ? null

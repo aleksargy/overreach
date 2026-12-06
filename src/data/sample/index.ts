@@ -12,7 +12,7 @@ import { summariseRun } from '../../lib/running'
 import { rng, type Rng } from '../../lib/rng'
 import { BUILTIN_EXERCISES, SAMPLE_ROUTINES } from '../exercises'
 import type { Activity, BodyEntry, Daily, Format, Match, MatchPoint, MomentKey, Profile, SetEntry, Stream, Workout } from '../types'
-import { footballStream, rideStream, runStream, swimStream, type RunDay } from './streams'
+import { AWAY, footballStream, rideStream, runStream, swimStream, type RunDay } from './streams'
 
 export const SAMPLE_PROFILE: Profile = {
   name: 'Alex',
@@ -24,10 +24,17 @@ const DAYS = 84
 
 type Slot = { key: string; sport: Activity['sport']; kind: string; h: number; m: number; mins?: number; routine?: string; format?: Format }
 
+/** one week in ten is a holiday: a run most mornings from somewhere else, and no football or gym */
+const holiday = (week: number) => week % 10 === 4
+
 function slotsFor(date: Date, week: number, r: Rng): Slot[] {
   const dow = getDay(date)
   const s: Slot[] = []
   const skip = (p: number) => r.chance(p)
+  if (holiday(week)) {
+    if (r.chance(0.7)) s.push({ key: 'run', sport: 'run', kind: dow === 6 ? 'long' : 'easy', h: 8, m: 30 })
+    return s
+  }
   switch (dow) {
     case 1:
       if (r.chance(0.35)) s.push({ key: 'am', sport: 'run', kind: 'easy', h: 7, m: 5 })
@@ -62,9 +69,12 @@ function slotsFor(date: Date, week: number, r: Rng): Slot[] {
 const RUN_NAMES: Record<string, string> = { easy: 'Easy run', tempo: 'Tempo run', intervals: 'Track reps', long: 'Long run', race: 'Parkrun' }
 
 /** Every slot of a day with its start time, drawn exactly as buildSample draws them. */
+/** weeks since the first Monday of 2026: which week of the sample schedule a day is in */
+const weekOf = (day: Date) => differenceInCalendarWeeks(day, new Date(2026, 0, 5), { weekStartsOn: 1 })
+
 function daySlots(day: Date): { slot: Slot; start: Date }[] {
   const r = rng(`day:${isoDay(day)}`)
-  const week = differenceInCalendarWeeks(day, new Date(2026, 0, 5), { weekStartsOn: 1 })
+  const week = weekOf(day)
   return slotsFor(day, week, r).map((slot) => ({ slot, start: setMinutes(setHours(day, slot.h), slot.m + r.int(-6, 6)) }))
 }
 
@@ -92,6 +102,7 @@ export function sampleRunDay(start: Date): RunDay {
     tempC: sampleWeather(addMinutes(start, 30)).tempC,
     afterFootballH: lastGame ? (start.getTime() - lastGame) / 3_600_000 : undefined,
     holdMin: 66 + 12 * s,
+    away: holiday(weekOf(start)) ? AWAY : undefined,
   }
 }
 

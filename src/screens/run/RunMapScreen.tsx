@@ -1,0 +1,262 @@
+import { ChevronLeft, LocateFixed } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { Navigate, useNavigate } from 'react-router'
+import { useWorld } from '../../data/world'
+import { outlinesOf, runWorldOf, type Box, type WorldLine } from '../../lib/routes'
+
+/** the most zoomed in, px a world unit: about 30 m to a point at Vienna's latitude, finer than an outline's 100 m steps */
+const MOST_IN = 2 ** 23
+/** countries fade out between these (px a world unit, zoom 8 to 11): Natural Earth's 1:50m lines are a kilometre or so out, fine for a country and wrong beside a street */
+const FADE: [number, number] = [2 ** 16, 2 ** 19]
+/** a place smaller than this on screen (px) is a dot, so it can be found from far out */
+const DOT_PX = 14
+/** room round home's runs when the map opens (px) */
+const PAD = 28
+
+interface View {
+  cx: number
+  cy: number
+  scale: number
+}
+
+/**
+ * Every run on a map you can move about on, full screen: drag to move, pinch or scroll to zoom, double-tap to zoom in.
+ * It opens on home's runs, as the Run tab draws them; zoom out and the places run in away from home (a holiday, a race
+ * somewhere else) show as dots until they're big enough to see. Runs are light on the dark, faint on their own and
+ * brighter where they run over each other; countries are thin white lines, fading out as the streets come in.
+ */
+export function RunMapScreen() {
+  const w = useWorld()
+  const nav = useNavigate()
+  const world = useMemo(() => runWorldOf(w.activities), [w.activities])
+  // the outlines load with the map, not with the app
+  const [outlines, setOutlines] = useState<WorldLine[]>()
+  useEffect(() => {
+    let alive = true
+    import('../../data/countries.txt?raw').then(
+      (m) => alive && setOutlines(outlinesOf(m.default)),
+      () => undefined,
+    )
+    return () => {
+      alive = false
+    }
+  }, [])
+  const canvas = useRef<HTMLCanvasElement>(null)
+  // where the map is: the world point in the middle of the screen, and px a world unit; kept across loads
+  const view = useRef<View | undefined>(undefined)
+  const home = useRef<() => void>(() => undefined)
+
+  useEffect(() => {
+    const c = canvas.current
+    if (!c || !world) return
+    const ctx = c.getContext('2d')!
+    const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim().split(/\s+/).join(',')
+    const [ink, fg, light] = [css('--ink-0'), css('--fg'), css('--run-head')]
+    let W = 0
+    let H = 0
+    let frame = 0
+    let fly: { from: View; to: View; t0: number } | undefined
+
+    // the view that shows a box, with room round it
+    const fit = (b: Box): View => {
+      const s = Math.min((W - 2 * PAD) / Math.max(b[2] - b[0], 1e-9), (H - 2 * PAD) / Math.max(b[3] - b[1], 1e-9))
+      return { cx: (b[0] + b[2]) / 2, cy: (b[1] + b[3]) / 2, scale: Math.min(MOST_IN, s) }
+    }
+    // at the most zoomed out the world fills the screen's width, and the middle stays on the map
+    const hold = (v: View): View => {
+      const scale = Math.max(Math.min(W, H), Math.min(MOST_IN, v.scale))
+      return { scale, cx: Math.max(0, Math.min(1, v.cx)), cy: Math.max(0, Math.min(1, v.cy)) }
+    }
+
+    const draw = () => {
+      frame = 0
+      if (fly) {
+        const k = Math.min(1, (performance.now() - fly.t0) / 280)
+        const e = 1 - (1 - k) ** 3
+        const { from, to } = fly
+        view.current = {
+          cx: from.cx + (to.cx - from.cx) * e,
+          cy: from.cy + (to.cy - from.cy) * e,
+          scale: Math.exp(Math.log(from.scale) + (Math.log(to.scale) - Math.log(from.scale)) * e),
+        }
+        if (k < 1) frame = requestAnimationFrame(draw)
+        else fly = undefined
+      }
+      const { cx, cy, scale } = view.current!
+      const dpr = Math.min(3, window.devicePixelRatio || 1)
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      ctx.globalCompositeOperation = 'source-over'
+      ctx.fillStyle = `rgb(${ink})`
+      ctx.fillRect(0, 0, W, H)
+      const X = (x: number) => (x - cx) * scale + W / 2
+      const Y = (y: number) => (y - cy) * scale + H / 2
+      const seen = (b: Box) => X(b[2]) >= -4 && X(b[0]) <= W + 4 && Y(b[3]) >= -4 && Y(b[1]) <= H + 4
+      // a line, leaving out points that land on the same pixel as the one before
+      const trace = (xy: Float64Array) => {
+        let lx = X(xy[0])
+        let ly = Y(xy[1])
+        ctx.moveTo(lx, ly)
+        for (let i = 2; i + 1 < xy.length; i += 2) {
+          const sx = X(xy[i])
+          const sy = Y(xy[i + 1])
+          if (Math.abs(sx - lx) + Math.abs(sy - ly) < 0.7 && i + 3 < xy.length) continue
+          ctx.lineTo(sx, sy)
+          lx = sx
+          ly = sy
+        }
+      }
+      // countries: thin white lines, fading out as the streets come in
+      const fade = Math.max(0, Math.min(1, (Math.log2(FADE[1]) - Math.log2(scale)) / (Math.log2(FADE[1]) - Math.log2(FADE[0]))))
+      if (outlines && fade > 0) {
+        ctx.beginPath()
+        for (const o of outlines) if (seen(o.box)) trace(o.xy)
+        ctx.strokeStyle = `rgba(${fg},${(0.45 * fade).toFixed(3)})`
+        ctx.lineWidth = 1
+        ctx.lineJoin = 'round'
+        ctx.stroke()
+      }
+      // runs: light on the dark, each one faint, adding up where they run over each other
+      ctx.globalCompositeOperation = 'lighter'
+      ctx.lineCap = 'round'
+      ctx.lineJoin = 'round'
+      ctx.lineWidth = Math.max(1.1, Math.min(2.2, 1.1 + (Math.log2(scale) - 17) * 0.25))
+      ctx.strokeStyle = `rgba(${light},0.3)`
+      for (const r of world.runs)
+        if (seen(r.box)) {
+          ctx.beginPath()
+          trace(r.xy)
+          ctx.stroke()
+        }
+      // a place too small to see from here is a dot, bigger the more runs there
+      for (const p of world.places) {
+        if (Math.max((p.box[2] - p.box[0]) * scale, (p.box[3] - p.box[1]) * scale) >= DOT_PX || !seen(p.box)) continue
+        ctx.beginPath()
+        ctx.arc(X(p.x), Y(p.y), Math.min(5, 2.5 + Math.log2(p.runs) * 0.5), 0, Math.PI * 2)
+        ctx.fillStyle = `rgba(${light},0.85)`
+        ctx.fill()
+      }
+    }
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(draw)
+    }
+    const flyTo = (to: View) => {
+      fly = { from: view.current!, to: hold(to), t0: performance.now() }
+      schedule()
+    }
+    home.current = () => flyTo(fit(world.start))
+
+    const resize = () => {
+      const r = c.getBoundingClientRect()
+      W = r.width
+      H = r.height
+      const dpr = Math.min(3, window.devicePixelRatio || 1)
+      c.width = Math.round(W * dpr)
+      c.height = Math.round(H * dpr)
+      view.current = hold(view.current ?? fit(world.start))
+      draw()
+    }
+    const ro = new ResizeObserver(resize)
+    ro.observe(c)
+
+    // moving about: drag, pinch, scroll, double-tap
+    const at = (e: { clientX: number; clientY: number }) => {
+      const r = c.getBoundingClientRect()
+      return { x: e.clientX - r.left, y: e.clientY - r.top }
+    }
+    // keep the world point under (x, y) there as the zoom changes
+    const zoomAround = (v: View, x: number, y: number, scale: number, to = { x, y }): View => {
+      const wx = v.cx + (x - W / 2) / v.scale
+      const wy = v.cy + (y - H / 2) / v.scale
+      const s = hold({ ...v, scale }).scale
+      return hold({ scale: s, cx: wx - (to.x - W / 2) / s, cy: wy - (to.y - H / 2) / s })
+    }
+    const fingers = new Map<number, { x: number; y: number }>()
+    let pinch: { d: number; x: number; y: number } | undefined
+    let moved = 0
+    let tap: { t: number; x: number; y: number } | undefined
+    const down = (e: PointerEvent) => {
+      // keep a finger's moves even once it's off the canvas; a browser can refuse a pointer it isn't tracking
+      try {
+        c.setPointerCapture(e.pointerId)
+      } catch {
+        /* moves still come while it's over the canvas */
+      }
+      fingers.set(e.pointerId, at(e))
+      if (fingers.size === 1) moved = 0
+      pinch = undefined
+      fly = undefined
+    }
+    const move = (e: PointerEvent) => {
+      const was = fingers.get(e.pointerId)
+      if (!was) return
+      const p = at(e)
+      fingers.set(e.pointerId, p)
+      const v = view.current!
+      if (fingers.size === 1) {
+        moved += Math.abs(p.x - was.x) + Math.abs(p.y - was.y)
+        view.current = hold({ ...v, cx: v.cx - (p.x - was.x) / v.scale, cy: v.cy - (p.y - was.y) / v.scale })
+      } else if (fingers.size === 2) {
+        moved += 99
+        const [a, b] = [...fingers.values()]
+        const now = { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+        if (pinch && pinch.d > 0) view.current = zoomAround(v, pinch.x, pinch.y, (v.scale * now.d) / pinch.d, now)
+        pinch = now
+      }
+      schedule()
+    }
+    const up = (e: PointerEvent) => {
+      const was = fingers.get(e.pointerId)
+      fingers.delete(e.pointerId)
+      pinch = undefined
+      // a second tap close to the first, quickly: twice as close, there
+      if (e.type !== 'pointerup' || fingers.size || !was || moved > 8) return
+      const t = performance.now()
+      if (tap && t - tap.t < 320 && Math.hypot(was.x - tap.x, was.y - tap.y) < 30) {
+        flyTo(zoomAround(view.current!, was.x, was.y, view.current!.scale * 2))
+        tap = undefined
+      } else tap = { t, ...was }
+    }
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault()
+      const p = at(e)
+      fly = undefined
+      view.current = zoomAround(view.current!, p.x, p.y, view.current!.scale * Math.exp(-e.deltaY * 0.0022))
+      schedule()
+    }
+    c.addEventListener('pointerdown', down)
+    c.addEventListener('pointermove', move)
+    c.addEventListener('pointerup', up)
+    c.addEventListener('pointercancel', up)
+    c.addEventListener('wheel', wheel, { passive: false })
+    return () => {
+      ro.disconnect()
+      cancelAnimationFrame(frame)
+      c.removeEventListener('pointerdown', down)
+      c.removeEventListener('pointermove', move)
+      c.removeEventListener('pointerup', up)
+      c.removeEventListener('pointercancel', up)
+      c.removeEventListener('wheel', wheel)
+    }
+  }, [world, outlines])
+
+  const back = () => (window.history.length > 1 ? nav(-1) : nav('/run'))
+  // nothing to draw: back to the Run tab
+  if (!world) return <Navigate to="/run" replace />
+  return createPortal(
+    <div className="layer z-[45] bg-ink-0">
+      <canvas ref={canvas} className="absolute inset-0 block h-full w-full touch-none select-none" role="img" aria-label={`${world.runs.length} runs on a map`} />
+      {/* the band iOS frosts under the status bar is painted over, so the map moves away under it */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-[var(--edge)] bg-ink-0" />
+      <div className="gutter pointer-events-none absolute inset-x-0 top-[var(--edge)] mx-auto flex max-w-app items-center justify-between">
+        <button aria-label="Back" title="Back" onClick={back} className="round pointer-events-auto">
+          <ChevronLeft size={20} strokeWidth={2.2} className="-ml-px" />
+        </button>
+        <button aria-label="Back to where most of your runs are" title="Home" onClick={() => home.current()} className="round pointer-events-auto">
+          <LocateFixed size={17} strokeWidth={2} />
+        </button>
+      </div>
+    </div>,
+    document.body,
+  )
+}

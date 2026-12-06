@@ -121,7 +121,8 @@ const TOPICS: { key: string; title: string; lines: string[] }[] = [
       'A race is a run marked as one on the watch, or your run on race day.',
       'Training for a race: Run opens with a countdown and your goal pace, and for a month afterwards with the result.',
       'Ghosts are your earlier runs that shared at least 3 km of this one, the same way round, raced on moving time.',
-      'Where you run is every run of the last year that started around where most of yours do, drawn together. The streets you run most come out brightest, and runs from somewhere else are left off.',
+      'Where you run is every run of the last year that started around where most of yours do, drawn together. The streets you run most come out brightest.',
+      'Tap it for every run, wherever it was, on a map to move about on: drag, pinch, or double-tap to zoom in. Places you ran away from home are dots until you zoom in on them. The country lines are Natural Earth’s.',
     ],
   },
   {

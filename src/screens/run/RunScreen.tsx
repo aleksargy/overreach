@@ -175,13 +175,25 @@ function Bests({ runs, news }: { runs: Activity[]; news?: Standout }) {
   )
 }
 
-/** Every run around where you usually run, drawn on one map: the streets you run most come out brightest. */
+/**
+ * Every run around where you usually run, drawn on one map: the streets you run most come out brightest. A tap opens
+ * it full screen, to move about on and find the places run in away from home.
+ */
 function Where({ runs }: { runs: Activity[] }) {
   const map = useMemo(() => runMapOf(runs), [runs])
   if (!map) return null
   return (
-    <Section title="Where you run" action={<span className="label">{`${map.runs} runs · ${map.km} km`}</span>}>
-      <RunMapDrawing map={map} />
+    <Section
+      title="Where you run"
+      action={
+        <Link to="/run/map" className="link">
+          {`${map.runs} runs · ${map.km} km`} <ChevronRight size={14} strokeWidth={2.2} />
+        </Link>
+      }
+    >
+      <Link to="/run/map" aria-label="Every run on a map" className="press block">
+        <RunMapDrawing map={map} />
+      </Link>
     </Section>
   )
 }

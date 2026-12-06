@@ -57,6 +57,41 @@ const SCREENS = [
   ['activity', { from: '/feed', link: 'a[href^="/activity/"]' }],
   // the latest run's page, where its ghosts are offered
   ['run-activity', { from: '/run', link: 'a[href^="/activity/"]' }],
+  // every run on the map, full screen: as it opens on home, then zoomed out so the places away from home show
+  [
+    'run-map',
+    {
+      from: '/run',
+      async sheet(page) {
+        const map = page.locator('a[href="/run/map"]').first()
+        if (!(await map.count())) return false
+        await map.click()
+        await page.waitForTimeout(1500)
+      },
+    },
+  ],
+  [
+    'run-map-out',
+    {
+      from: '/run',
+      async sheet(page) {
+        const map = page.locator('a[href="/run/map"]').first()
+        if (!(await map.count())) return false
+        await map.click()
+        await page.waitForTimeout(1200)
+        // out in one scroll to about Europe, where home and the week away both show: sent straight to the map, since
+        // mobile WebKit has no wheel to drive and Chromium halves one at 2x
+        await page
+          .locator('canvas')
+          .first()
+          .evaluate((c) => {
+            const r = c.getBoundingClientRect()
+            c.dispatchEvent(new WheelEvent('wheel', { deltaY: 2700, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true }))
+          })
+        await page.waitForTimeout(600)
+      },
+    },
+  ],
   ['match', { from: '/football', link: 'a[href^="/match/"]' }],
   // the latest game played back for a few seconds, then paused: the dot and the trail behind it
   [
