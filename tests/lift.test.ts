@@ -28,6 +28,7 @@ import {
   progressOf,
   recordsIn,
   sessionBars,
+  setText,
   setsLine,
   setsOf,
   setupsOf,
@@ -40,6 +41,7 @@ import {
   type TargetOptions,
   weekOfRun,
   withEquipment,
+  withoutTries,
 } from '../src/lib/lift'
 
 const byId = new Map(BUILTIN_EXERCISES.map((e) => [e.id, e]))
@@ -870,4 +872,55 @@ test('a session is drawn as its sets: a group of bars a lift, the ones that were
   )
   // each group goes by the logged exercise, so a lift done twice in a session is two groups
   assert.equal(new Set(sessionBars(then, [then, first], byId).map((l) => l.id)).size, 2)
+})
+
+test('a go at more weight that fell well short isn’t the working weight, when the sets before it were the work', () => {
+  // Alex's single-arm overhead tri press (8–12): 10 × 10, 10 × 12, then a try at 12.5 for 3
+  const tri: Exercise = {
+    id: 'tri',
+    name: 'Single Overhead Tri Press',
+    muscle: 'triceps',
+    equipment: 'cable',
+    kind: 'weight',
+    custom: true,
+    repRange: [8, 12],
+    targetRpe: 8,
+    increment: 2.5,
+  }
+  const t = targetFor(tri, historyFor(tri.id, [session(tri, 3, [set(10, 10), set(10, 12), set(12.5, 3)])]), { sets: 3 })
+  // he goes on at 10, one more rep on the weakest set: not backed off to 10 with the 10s made a ramp of 7.5s
+  assert.deepEqual(
+    [t.move, t.kg, t.count, t.note, ladder(t)],
+    [
+      'more',
+      10,
+      11,
+      '+1 rep',
+      [
+        [10, 11],
+        [10, 12],
+      ],
+    ],
+  )
+  const ids = (sets: SetEntry[]) => withoutTries(tri, sets).map((x) => `${x.kg}×${x.reps}`)
+  // a heavier set that made the range, or only just missed it, is still the working weight
+  assert.deepEqual(ids([set(10, 10), set(10, 12), set(12.5, 8)]), ['10×10', '10×12', '12.5×8'])
+  assert.deepEqual(ids([set(10, 10), set(10, 12), set(12.5, 6)]), ['10×10', '10×12', '12.5×6'])
+  // and a ramp, one set at each weight on the way up, is a ramp: a bad day at the top backs off from there, as before
+  const ramp = next(rdl, session(rdl, 3, [set(40, 10), set(60, 10), set(80, 3)]))
+  assert.deepEqual([ramp.move, ramp.kg], ['back', 67.5])
+  // it doesn't matter which came first
+  assert.deepEqual(ids([set(12.5, 3), set(10, 10), set(10, 12)]), ['10×10', '10×12'])
+  // nothing to load is left as it is
+  assert.equal(withoutTries(pushUp, [set(undefined, 20), set(undefined, 20), set(undefined, 2)]).length, 3)
+  // and the session it's in is still the week's best by its working sets
+  const week = [session(tri, 2, [set(10, 10), set(10, 12), set(12.5, 3)]), session(tri, 4, [set(10, 9), set(10, 9)])]
+  assert.deepEqual(next(tri, ...week).count, 11)
+})
+
+test('a set with no weight on a lift with weight on it is bodyweight', () => {
+  assert.equal(setText(squat, set(0, 15, 'drop')), 'BW × 15')
+  assert.equal(setText(squat, set(undefined, 15, 'drop')), 'BW × 15')
+  assert.equal(setsLine(squat, [set(80, 7), set(80, 7), set(60, 12), set(0, 15, 'drop')]), '80 × 7, 80 × 7, 60 × 12 + BW × 15')
+  assert.equal(setText(squat, set(60, 12)), '60 × 12')
 })

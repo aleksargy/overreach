@@ -12,6 +12,7 @@ import {
   loaded,
   mainSets,
   pyramidOf,
+  pyramidRange,
   stepDown,
   tidySupersets,
   toggleSuperset,
@@ -106,7 +107,10 @@ export function logRows(ex: Exercise, we: WorkoutExercise, target: Target, past:
     const on = s.kg ?? phKg
     const body = ex.kind === 'weighted-bodyweight' ? (bodyKg ?? 0) : 0
     const near = on !== undefined && kgPlan !== undefined && on !== kgPlan && Math.abs(on - kgPlan) <= (kgPlan + body) / 2
-    const phCount = weighted && target.move !== 'first' && near ? countAt(ex, { kg: kgPlan, count: countPlan }, on, bodyKg) : countPlan
+    let phCount = weighted && target.move !== 'first' && near ? countAt(ex, { kg: kgPlan, count: countPlan }, on, bodyKg) : countPlan
+    // lighter than planned, the reps go up only as far as the top of the set's range: an estimated max says 17 at 60
+    // from 72.5 × 9, after two sets at 80 (Alex did 12). Never under what was planned
+    if (near && on !== undefined && kgPlan !== undefined && on < kgPlan) phCount = Math.min(phCount, Math.max(countPlan, (ex.pyramid ? pyramidRange(ex, k) : ex.repRange)[1]))
     if (s.kg !== undefined) typed = { plan: kgPlan, kg: s.kg }
     main = above = { kg: s.kg ?? phKg, count: countOf(s) ?? phCount }
     return { s, label: String(k + 1), k, previous: prevWork[k], phKg, phCount }
@@ -139,7 +143,8 @@ export function tickOf(ex: Pick<Exercise, 'kind'>, r: Row): { patch: Partial<Set
     if (loaded(ex) && s.kg === undefined && r.phKg) patch.kg = r.phKg
   }
   if (!(timed ? (patch.secs ?? s.secs) : (patch.reps ?? s.reps))) return { missing: timed ? 'seconds' : 'reps' }
-  if (ex.kind === 'weight' && !(patch.kg ?? s.kg)) return { missing: 'weight' }
+  // a warm-up or a drop set can be bodyweight (0, or nothing planned); a set that counts needs its weight
+  if (ex.kind === 'weight' && !(patch.kg ?? s.kg) && s.kind !== 'warmup' && s.kind !== 'drop') return { missing: 'weight' }
   return { patch }
 }
 
