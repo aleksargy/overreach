@@ -6,6 +6,7 @@
 //   npm run screens -- settings run      just those screens
 //   npm run screens -- --live            one mode (or --sample, --blank)
 //   npm run screens -- --race            with "Training for a race" on: a marathon two weeks out, goal 3:30
+//   npm run screens -- --vienna          live, with forty made-up runs from Praterstern in the data (tests/vienna-runs.json), so fog of war shows
 //   npm run screens -- --bar             the first screenful only, with the tab bar left in
 //   npm run screens -- --webkit          in Safari's engine, into screens/<mode>-webkit (once: npx playwright install webkit)
 //   npm run screens -- --phone           as Alex's iPhone 16 Pro shows it, into screens/<mode>-phone: 402 × 874, a screenful
@@ -14,7 +15,7 @@
 // ends where it starts (the …-typing and lift-search shots).
 // Writes screens/<mode>/<screen>.png. Needs Chromium once: npx playwright install chromium
 import { spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer as listen } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -37,6 +38,7 @@ const args = process.argv.slice(2)
 const picked = ['sample', 'live', 'blank'].filter((m) => args.includes(`--${m}`))
 const modes = picked.length ? picked : ['sample', 'live', 'blank']
 const race = args.includes('--race')
+const vienna = args.includes('--vienna')
 // Alex's phone: its screen, its status bar and home indicator, and the band under the status bar that iOS frosts
 const phone = args.includes('--phone') && { width: 402, height: 874, top: 62, bottom: 34, frost: 30 }
 const bar = args.includes('--bar') || !!phone
@@ -57,6 +59,57 @@ const SCREENS = [
   ['activity', { from: '/feed', link: 'a[href^="/activity/"]' }],
   // the latest run's page, where its ghosts are offered
   ['run-activity', { from: '/run', link: 'a[href^="/activity/"]' }],
+  // every run on the map, full screen: as it opens on home, then zoomed out so the places away from home show
+  [
+    'run-map',
+    {
+      from: '/run',
+      async sheet(page) {
+        const map = page.locator('a[href="/run/map"]').first()
+        if (!(await map.count())) return false
+        await map.click()
+        await page.waitForTimeout(1500)
+      },
+    },
+  ],
+  [
+    'run-map-out',
+    {
+      from: '/run',
+      async sheet(page) {
+        const map = page.locator('a[href="/run/map"]').first()
+        if (!(await map.count())) return false
+        await map.click()
+        await page.waitForTimeout(1200)
+        // out in one scroll to about Europe, where home and the week away both show: sent straight to the map, since
+        // mobile WebKit has no wheel to drive and Chromium halves one at 2x
+        await page
+          .locator('canvas')
+          .first()
+          .evaluate((c) => {
+            const r = c.getBoundingClientRect()
+            c.dispatchEvent(new WheelEvent('wheel', { deltaY: 2700, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true }))
+          })
+        await page.waitForTimeout(600)
+      },
+    },
+  ],
+  // fog of war, once there are runs in Vienna (--vienna): the whole city, then the district run most
+  ['vienna', { from: '/run', link: 'a[href="/run/vienna"]' }],
+  [
+    'vienna-district',
+    {
+      from: '/run',
+      async sheet(page) {
+        const way = page.locator('a[href="/run/vienna"]').first()
+        if (!(await way.count())) return false
+        await way.click()
+        await page.waitForTimeout(1500)
+        await page.locator('button[aria-pressed]').first().click()
+        await page.waitForTimeout(900)
+      },
+    },
+  ],
   ['match', { from: '/football', link: 'a[href^="/match/"]' }],
   // the latest game played back for a few seconds, then paused: the dot and the trail behind it
   [
@@ -627,6 +680,27 @@ try {
       await page.goto(`${base}/settings`)
       await page.getByRole('switch', { name: 'Sample data' }).click()
       await page.waitForTimeout(300)
+    }
+    // the fake's runs are round London: forty made-up ones from Praterstern join them, a few days apart up to yesterday
+    if (mode === 'live' && vienna) {
+      const made = JSON.parse(readFileSync(new URL('../tests/vienna-runs.json', import.meta.url), 'utf8'))
+      await page.route('**/api/data', async (route) => {
+        const res = await route.fetch()
+        const body = await res.json()
+        const like = body.activities.find((a) => a.sport === 'run' && a.run)
+        if (like)
+          body.activities = [
+            ...made.map((r, i) => ({
+              ...like,
+              id: `g-vienna-${i}`,
+              start: new Date(Date.now() - (1 + 4 * i) * 86_400_000).toISOString(),
+              distanceM: r.distanceM,
+              run: { ...like.run, at: r.at, route: r.route },
+            })),
+            ...body.activities,
+          ].sort((a, b) => b.start.localeCompare(a.start))
+        await route.fulfill({ response: res, json: body })
+      })
     }
     if (mode === 'live') {
       await page.goto(`${base}/settings`)

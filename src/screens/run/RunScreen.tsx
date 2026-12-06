@@ -8,9 +8,10 @@ import { Sparkline } from '../../components/charts/primitives'
 import { Screen } from '../../components/ui/Screen'
 import { StandoutLine } from '../../components/ui/Standout'
 import { Empty, SampleBadge, Section } from '../../components/ui/bits'
+import { useFog, type Vienna } from '../../data/fog'
 import type { Activity, Race } from '../../data/types'
 import { useRunModel, useWorld } from '../../data/world'
-import { clock, fmt, km, pace } from '../../lib/format'
+import { clock, fmt, km, pace, thousands } from '../../lib/format'
 import { mean } from '../../lib/math'
 import { daysTo, formatGoal, goalPaceS, raceName, racesIn } from '../../lib/race'
 import { runMapOf } from '../../lib/routes'
@@ -25,6 +26,7 @@ export function RunScreen() {
   const w = useWorld()
   const m = useRunModel(w)
   const runs = useMemo(() => w.activities.filter((a) => a.sport === 'run'), [w])
+  const vienna = useFog(w.activities)
   const weeks = useMemo(() => {
     const first = addWeeks(startOfISOWeek(w.now), -(WEEKS - 1))
     return Array.from({ length: WEEKS }, (_, i) => {
@@ -62,7 +64,7 @@ export function RunScreen() {
           {news && news.key === 'long' && <StandoutLine s={news} className="mt-2.5" />}
           {m?.engineNow && <Fitness m={m} />}
           <Bests runs={runs} news={news?.key.startsWith('best-') ? news : undefined} />
-          <Where runs={runs} />
+          <Where runs={runs} vienna={vienna} />
           <Races />
           <Section
             title="Recent"
@@ -175,18 +177,43 @@ function Bests({ runs, news }: { runs: Activity[]; news?: Standout }) {
   )
 }
 
-/** Every run around where you usually run, drawn on one map: the streets you run most come out brightest. */
-function Where({ runs }: { runs: Activity[] }) {
+/**
+ * Every run around where you usually run, drawn on one map: the streets you run most come out brightest. A tap opens
+ * it full screen, to move about on and find the places run in away from home. Under it, once you've run in Vienna, how
+ * much of it: the way into fog of war.
+ */
+function Where({ runs, vienna }: { runs: Activity[]; vienna?: Vienna | null }) {
   const map = useMemo(() => runMapOf(runs), [runs])
-  if (!map) return null
+  if (!map && !vienna) return null
   return (
-    <Section title="Where you run" action={<span className="label">{`${map.runs} runs · ${map.km} km`}</span>}>
-      <RunMapDrawing map={map} />
+    <Section
+      title="Where you run"
+      action={
+        map && (
+          <Link to="/run/map" className="link">
+            {`${map.runs} runs · ${map.km} km`} <ChevronRight size={14} strokeWidth={2.2} />
+          </Link>
+        )
+      }
+    >
+      {map && (
+        <Link to="/run/map" aria-label="Every run on a map" className="press block">
+          <RunMapDrawing map={map} />
+        </Link>
+      )}
+      {vienna && (
+        <Link to="/run/vienna" className={`press -mb-1 flex items-center gap-2 ${map ? 'mt-3 border-t border-ink-2 pt-3' : ''}`}>
+          <span className="t-name min-w-0 flex-1">Vienna</span>
+          <span className="meta">
+            {vienna.fog.districts.length} of {vienna.streets.districts.length} districts · {thousands(vienna.fog.streets)} {vienna.fog.streets === 1 ? 'street' : 'streets'}
+          </span>
+          <ChevronRight size={14} strokeWidth={2.2} className="text-fg-3" />
+        </Link>
+      )}
     </Section>
   )
 }
 
-/** Only there when you've switched on "Training for a race" in Settings. */
 function RaceAhead({ race, days }: { race: Race; days: number }) {
   const goalPace = goalPaceS(race)
   return (
