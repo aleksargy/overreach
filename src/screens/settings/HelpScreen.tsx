@@ -89,6 +89,7 @@ const TOPICS: { key: string; title: string; lines: string[] }[] = [
       'Fading late takes off 0.1: the last ten minutes or more under 85% of your first half’s metres a minute, and no five minutes of them back over 90%.',
       'How you say you played moves it too.',
       'Each game is judged against games of its own format.',
+      'A session that was training isn’t rated: pick Training for its format. It stays out of the season, its records, the heatmap and what gets picked out, and its page has what the watch saw.',
     ],
   },
   {

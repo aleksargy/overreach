@@ -1,20 +1,20 @@
 import { FlipHorizontal2, Pencil, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { Bars, StreamChart } from '../../components/charts/charts'
+import { StreamChart } from '../../components/charts/charts'
 import { PitchHeatmap } from '../../components/charts/PitchHeatmap'
-import { zoneColor } from '../../components/charts/primitives'
 import { IconButton, Screen } from '../../components/ui/Screen'
 import { Empty, Section, Segmented } from '../../components/ui/bits'
 import { useStore } from '../../data/store'
 import { useUi } from '../../data/ui'
 import { useFootballAnalysis, useStream, useWorld } from '../../data/world'
 import { fmt } from '../../lib/format'
-import { FEEL, headToHead, ordinal, ratingTone, result, sameOpponent, type Bands, type Half } from '../../lib/football'
-import { zoneBounds, zoneOf } from '../../lib/load'
+import { FEEL, headToHead, ordinal, ratingTone, result, sameOpponent, type Half } from '../../lib/football'
+import { zoneBounds } from '../../lib/load'
 import { median } from '../../lib/math'
 import { MatchReplay } from './MatchReplay'
 import { RatingLines } from './RatingLines'
+import { FromTheWatch, Intensity } from './Watch'
 
 export function MatchReportScreen() {
   const { id } = useParams()
@@ -110,23 +110,7 @@ export function MatchReportScreen() {
 
       {act && an ? (
         <>
-          <section className="tile mt-2.5 flex flex-col gap-2.5">
-            <h2 className="t-section">From the watch</h2>
-            <div className="grid grid-cols-4">
-              {[
-                { v: (an.distanceM / 1000).toFixed(1), u: 'km' },
-                { v: an.topSpeedKmh.toFixed(1), u: 'km/h top' },
-                { v: String(an.sprints), u: 'sprints' },
-                { v: String(Math.round(an.mPerMin)), u: 'm/min' },
-              ].map((x) => (
-                <div key={x.u} className="flex min-w-0 flex-col gap-0.5">
-                  <span className="num text-[22px] leading-[1.2]">{x.v}</span>
-                  <span className="truncate text-[11.5px] font-semibold text-fg-3">{x.u}</span>
-                </div>
-              ))}
-            </div>
-            <Speeds bands={an.bands} />
-          </section>
+          <FromTheWatch numbers={an} bands={an.bands} />
 
           <Halves halves={an.halves} />
 
@@ -153,16 +137,7 @@ export function MatchReportScreen() {
           {/* the game played back, on the same pitch */}
           {stream?.lat && <MatchReplay stream={stream} format={m.format} flip={m.flip} />}
 
-          <Section title="Intensity" action={<span className="label">Metres per 5 minutes</span>}>
-            <Bars
-              values={an.buckets.map((b) => Math.round(b.distM))}
-              labels={an.buckets.map((b, i) => (i % 2 === 0 ? `${b.startMin}′` : null))}
-              colors={an.buckets.map((b) => (b.avgHr ? zoneColor(zoneOf(b.avgHr, bounds)) : 'rgb(var(--fg-4))'))}
-              marker={an.fadeMinute !== undefined ? { index: an.fadeMinute / 5, label: `Fade ${an.fadeMinute}′` } : undefined}
-              height={140}
-              valueLabels
-            />
-          </Section>
+          <Intensity an={an} bounds={bounds} fade={an.fadeMinute} />
 
           {stream?.hr && (
             <Section title="Heart rate">
@@ -206,37 +181,6 @@ export function MatchReportScreen() {
         )}
       </div>
     </Screen>
-  )
-}
-
-/** Under a kilometre in metres (to 10), over it in kilometres. */
-const distance = (m: number) => (m < 995 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`)
-
-/** Where the distance came from: one bar split by speed, sage getting stronger with it, and each part's distance under it. */
-function Speeds({ bands }: { bands: Bands }) {
-  const parts = [
-    { key: 'Walk', m: bands.walk, color: 'rgb(var(--football) / 0.2)' },
-    { key: 'Jog', m: bands.jog, color: 'rgb(var(--football) / 0.45)' },
-    { key: 'Run', m: bands.run, color: 'rgb(var(--football) / 0.7)' },
-    { key: 'Sprint', m: bands.sprint, color: 'rgb(var(--football))' },
-  ]
-  return (
-    <div className="mt-1 flex flex-col gap-3 border-t border-ink-2 pt-3.5">
-      <div className="flex h-3 gap-[3px]">
-        {parts.map((p) => (p.m > 0 ? <span key={p.key} className="min-w-2 rounded-md" style={{ flex: p.m, background: p.color }} /> : null))}
-      </div>
-      <div className="grid grid-cols-4">
-        {parts.map((p) => (
-          <div key={p.key} className="flex min-w-0 flex-col gap-[3px]">
-            <span className="label flex items-center gap-1.5">
-              <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: p.color }} />
-              {p.key}
-            </span>
-            <span className="text-[14px] font-bold">{distance(p.m)}</span>
-          </div>
-        ))}
-      </div>
-    </div>
   )
 }
 

@@ -15,6 +15,7 @@ import { zoneBounds } from '../../lib/load'
 import { mean } from '../../lib/math'
 import { coursesOf } from '../../lib/ghost'
 import { racesIn } from '../../lib/race'
+import { TrainingScreen } from '../football/TrainingScreen'
 
 const KIND: Record<string, string> = { easy: 'Easy', tempo: 'Tempo', intervals: 'Intervals', long: 'Long', race: 'Race', commute: 'Commute', endurance: 'Endurance', pool: 'Pool' }
 
@@ -31,6 +32,7 @@ export function ActivityScreen() {
     )
   }
   if (a.sport === 'strength' && a.workoutId) return <Navigate to={`/lift/history/${a.workoutId}`} replace />
+  if (a.training) return <TrainingScreen a={a} />
   const bounds = zoneBounds(w.profile)
   // Garmin activities get their laps with the stream, and the climb from it when the summary had none
   const withLaps = a.laps || !stream?.laps ? a : { ...a, laps: stream.laps }

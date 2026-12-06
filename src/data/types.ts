@@ -50,6 +50,11 @@ export interface Activity {
   lift?: LiftSummary
   /** run summary computed at sync time, so the running analysis doesn't need every stream */
   run?: RunSummary
+  /**
+   * Never saved: a football session you said was training (`UserData.training`), so not a game. It isn't asked to be
+   * rated and stays out of the season, its records and what's worth saying; its page has what the watch saw.
+   */
+  training?: boolean
 }
 
 /** Garmin's own numbers for a session, as the watch worked them out. */

@@ -10,7 +10,7 @@ import type { Activity, Sport, TabKey } from '../../data/types'
 import { useUi } from '../../data/ui'
 import { useWorld, type World } from '../../data/world'
 import { dayLabel, isoDay, km, kmh, pace, swimPace } from '../../lib/format'
-import { ratingTone, result, usualFormatAt } from '../../lib/football'
+import { isGame, ratingTone, result, usualFormatAt } from '../../lib/football'
 import { recordsIn } from '../../lib/lift'
 import { mean } from '../../lib/math'
 import { BEST_NAME } from '../../lib/running'
@@ -84,8 +84,8 @@ function useWeek(w: World) {
       const list = acts.filter((a) => isSameDay(parseISO(a.start), date)).sort((a, b) => b.load - a.load)
       const main = list[0]
       const also = list.find((a) => a.sport !== main?.sport)?.sport
-      const ahead = differenceInCalendarDays(date, w.now) > 0 || (today && !list.some((a) => a.sport === 'football'))
-      const slot = ahead ? w.slots.find((s) => s.sport === 'football' && s.dow === getDay(date)) : undefined
+      const ahead = differenceInCalendarDays(date, w.now) > 0 || (today && !list.some(isGame))
+      const slot = ahead ? w.slots.find((s) => s.sport === 'football' && !s.training && s.dow === getDay(date)) : undefined
       let planned: string | undefined
       if (slot) {
         const f = usualFormatAt(new Date(date.getFullYear(), date.getMonth(), date.getDate(), slot.hour, slot.minute), w.matches) ?? (Number(slot.kind) || undefined)
@@ -106,7 +106,7 @@ function useWeek(w: World) {
   }, [w])
 }
 
-/** What a session's circle says: R for a run, L for lifting, the format for a game. */
+/** What a session's circle says: R for a run, L for lifting, the format for a game, T for training. */
 function shortName(a: Activity, w: World): string {
   switch (a.sport) {
     case 'run':
@@ -114,6 +114,7 @@ function shortName(a: Activity, w: World): string {
     case 'strength':
       return 'L'
     case 'football': {
+      if (a.training) return 'T'
       const f = formatOfGame(a, w)
       return f ? `${f}s` : ''
     }

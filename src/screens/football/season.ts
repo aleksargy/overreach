@@ -1,7 +1,7 @@
 import { parseISO } from 'date-fns'
 import type { Format, Match } from '../../data/types'
 import type { World } from '../../data/world'
-import { formatOf, playerCard, result, usualOf, type Physical } from '../../lib/football'
+import { formatOf, isGame, playerCard, result, usualOf, type Physical } from '../../lib/football'
 import { mean } from '../../lib/math'
 
 export function seasonStart(now: Date): Date {
@@ -27,8 +27,8 @@ export function rowsFor(w: World, matches: Match[]): { match: Match; analysis?: 
 export function season(w: World) {
   const from = seasonStart(w.now)
   const ms = w.matches.filter((m) => parseISO(m.date) >= from)
-  // physical records come from the watch, so games you haven't rated count too
-  const games = w.activities.filter((a) => a.sport === 'football' && parseISO(a.start) >= from)
+  // physical records come from the watch, so games you haven't rated count too; training doesn't
+  const games = w.activities.filter((a) => isGame(a) && parseISO(a.start) >= from)
   const gameFormat = new Map(games.map((a) => [a.id, formatOf(a, w.matches, w.matchByActivity, usualOf(w.matches).format ?? 11)]))
   const counts = new Map<Format, number>()
   for (const m of ms) counts.set(m.format, (counts.get(m.format) ?? 0) + 1)

@@ -11,7 +11,7 @@ interface Copy {
   data: Record<string, unknown>
 }
 
-const LISTS = ['matches', 'hiddenMatchIds', 'skippedRatings', 'workouts', 'customExercises', 'routines', 'programmes', 'body']
+const LISTS = ['matches', 'hiddenMatchIds', 'skippedRatings', 'training', 'workouts', 'customExercises', 'routines', 'programmes', 'body']
 
 const isCopy = (x: unknown): x is Copy => {
   const c = x as Copy | null

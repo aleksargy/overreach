@@ -11,6 +11,7 @@ export interface Backup {
   matches: Match[]
   hiddenMatchIds: string[]
   skippedRatings: string[]
+  training: string[]
   workouts: Workout[]
   customExercises: Exercise[]
   exerciseEdits: Record<string, Partial<Exercise>>
@@ -24,6 +25,7 @@ export const BACKUP_KEYS = [
   'matches',
   'hiddenMatchIds',
   'skippedRatings',
+  'training',
   'workouts',
   'customExercises',
   'exerciseEdits',
@@ -35,8 +37,8 @@ export const BACKUP_KEYS = [
 const LISTS = ['matches', 'workouts', 'customExercises', 'routines', 'programmes', 'body'] as const
 
 export function backupOf(s: Backup): Backup {
-  const { profile, matches, hiddenMatchIds, skippedRatings, workouts, customExercises, exerciseEdits, routines, programmes, body } = s
-  return { profile, matches, hiddenMatchIds, skippedRatings, workouts, customExercises, exerciseEdits, routines, programmes, body }
+  const { profile, matches, hiddenMatchIds, skippedRatings, training, workouts, customExercises, exerciseEdits, routines, programmes, body } = s
+  return { profile, matches, hiddenMatchIds, skippedRatings, training, workouts, customExercises, exerciseEdits, routines, programmes, body }
 }
 
 /** the four workouts every phone used to start with, as they were handed out */
@@ -57,7 +59,8 @@ export const hasContent = (b: Partial<Backup>) =>
 
 /**
  * Fold a saved copy into what's on the phone. Lists join by id and the phone's
- * version of an item wins; a match deleted on the phone stays deleted. The saved
+ * version of an item wins; a match deleted on the phone stays deleted, and a
+ * session marked as training that has a match since is a game. The saved
  * settings only come in when the phone has nothing of yours yet. A copy from
  * before workouts started empty may carry the old starters: the ones never
  * used are left behind. And one from before sessions said what each exercise
@@ -72,6 +75,7 @@ export function merge(mine: Backup, saved: Partial<Backup>): Backup {
     matches: join(mine.matches, saved.matches?.map(withPoints), (m) => !mine.hiddenMatchIds.includes(m.id)),
     hiddenMatchIds: [...new Set([...mine.hiddenMatchIds, ...(saved.hiddenMatchIds ?? [])])],
     skippedRatings: [...new Set([...mine.skippedRatings, ...(saved.skippedRatings ?? [])])],
+    training: [...new Set([...(mine.training ?? []), ...(saved.training ?? [])])],
     workouts: withEquipment(join(mine.workouts, saved.workouts), new Map(exercisesOf(customExercises, exerciseEdits).map((e) => [e.id, e]))),
     customExercises,
     exerciseEdits,
@@ -96,7 +100,7 @@ export function readBackup(x: unknown): Partial<Backup> | null {
   }
   // a copy from before notes has moments on its matches
   if (out.matches) out.matches = out.matches.map(withPoints)
-  for (const k of ['hiddenMatchIds', 'skippedRatings'] as const) {
+  for (const k of ['hiddenMatchIds', 'skippedRatings', 'training'] as const) {
     const v = o[k]
     if (Array.isArray(v)) out[k] = v.filter((id): id is string => typeof id === 'string')
   }

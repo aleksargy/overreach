@@ -17,9 +17,10 @@ const STEP_S = 60
  * Your game played back on the pitch, from the watch's GPS: a dot for you, the last two minutes of play trailing
  * behind it, brighter the faster you went and sage at a sprint. Under it the play button, the minute played, and a
  * track for each half, a tick on it for every sprint; drag along it to go anywhere in the game. Placed the way the
- * heatmap above it is, turned round with it, and minutes are minutes played, without half time.
+ * heatmap above it is, turned round with it, and minutes are minutes played, without half time. A training session
+ * has no halves: it's one track (`whole`).
  */
-export function MatchReplay({ stream, format, flip }: { stream: Stream; format: Format; flip?: boolean }) {
+export function MatchReplay({ stream, format, flip, whole }: { stream: Stream; format: Format; flip?: boolean; whole?: boolean }) {
   const r = useMemo(() => replayOf(stream), [stream])
   const [wrap, w] = useMeasure<HTMLDivElement>()
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -74,7 +75,7 @@ export function MatchReplay({ stream, format, flip }: { stream: Stream; format: 
     const rgba = (c: string, a: number) => `rgba(${c},${a.toFixed(3)})`
     pitchBase(ctx, px, py, pw, ph, format)
     // the last two minutes, not back across half time: fading with age, sage when you ran, solid at a sprint
-    const from = Math.max(at >= r.half ? r.half : 0, at - Math.round(TRAIL_S / r.dt))
+    const from = Math.max(!whole && at >= r.half ? r.half : 0, at - Math.round(TRAIL_S / r.dt))
     ctx.lineCap = 'butt'
     for (let i = from + 1; i <= at; i++) {
       const age = (i - from) / (at - from + 1)
@@ -92,20 +93,20 @@ export function MatchReplay({ stream, format, flip }: { stream: Stream; format: 
     ctx.fill()
     ctx.restore()
     pitchEdge(ctx, px, py, pw, ph)
-  }, [r, at, w, h, flip, format])
+  }, [r, at, w, h, flip, format, whole])
 
   if (!r || n < 60) return null
   const total = Math.ceil((n * r.dt) / 60)
   const minute = Math.min(total, Math.floor((at * r.dt) / 60) + 1)
   const sprinting = r.v[at] >= SPRINT_MPS
-  const lengths = [r.half, n - r.half]
+  const lengths = whole ? [n] : [r.half, n - r.half]
 
   // where along the track a press is: the half it's on, and how far into it
   const seek = (e: PointerEvent<HTMLDivElement>) => {
     const [a, b] = halves.map((x) => x.current?.getBoundingClientRect())
-    if (!a || !b) return
-    const into = e.clientX <= a.right + (b.left - a.right) / 2 ? (e.clientX - a.left) / a.width : (e.clientX - b.left) / b.width
-    const k = e.clientX <= a.right + (b.left - a.right) / 2 ? 0 : 1
+    if (!a || (!whole && !b)) return
+    const k = !b || e.clientX <= a.right + (b.left - a.right) / 2 ? 0 : 1
+    const into = k ? (e.clientX - b!.left) / b!.width : (e.clientX - a.left) / a.width
     move(Math.round((k ? r.half : 0) + Math.max(0, Math.min(1, into)) * lengths[k]))
   }
   const toggle = () => {
@@ -126,7 +127,7 @@ export function MatchReplay({ stream, format, flip }: { stream: Stream; format: 
         <div
           role="slider"
           tabIndex={0}
-          aria-label="Minute of the game"
+          aria-label={whole ? 'Minute of the session' : 'Minute of the game'}
           aria-valuemin={1}
           aria-valuemax={total}
           aria-valuenow={minute}

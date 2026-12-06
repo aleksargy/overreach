@@ -14,6 +14,7 @@ const phone = (over: Partial<Backup> = {}): Backup => ({
   matches: [],
   hiddenMatchIds: [],
   skippedRatings: [],
+  training: [],
   workouts: [],
   customExercises: [],
   exerciseEdits: {},
@@ -86,6 +87,13 @@ test('a workout of your own counts as data, and the starters phones used to begi
     merge(phone({ routines: [mine] }), { routines: [push, edited, legs], workouts: [session] }).routines.map((r) => r.name),
     ['Upper A', 'Pull day', 'Legs A'],
   )
+})
+
+test('sessions said to be training come back in with the rest, and a copy from before them has none', () => {
+  const out = merge(phone({ training: ['g-wed'], matches: [match('m-1')] }), { training: ['g-wed', 'g-old'], skippedRatings: ['g-skip'] })
+  assert.deepEqual(out.training, ['g-wed', 'g-old'])
+  assert.deepEqual(merge(phone(), { matches: [match('m-2')] }).training, [])
+  assert.deepEqual(readBackup({ data: { matches: [match('m-1')], training: ['g-wed', 7] } })?.training, ['g-wed'])
 })
 
 test('reads a backup file or the server’s copy, and refuses anything else', () => {

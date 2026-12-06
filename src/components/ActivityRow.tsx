@@ -58,7 +58,14 @@ export function ActivityRow({ a, match }: { a: Activity; match?: Match }) {
         <span className="block truncate text-[15px] font-bold leading-5">{a.name}</span>
         <span className="meta block truncate">{fmt(a.start, 'EEE d MMM · HH:mm')}</span>
       </span>
-      {a.sport === 'football' && (match ? <RatingBadge rating={match.rating} size="sm" /> : <span className="pill [--p:var(--run)]">Rate</span>)}
+      {a.sport === 'football' &&
+        (match ? (
+          <RatingBadge rating={match.rating} size="sm" />
+        ) : a.training ? (
+          <span className="pill [--p:var(--fg-3)]">Training</span>
+        ) : (
+          <span className="pill [--p:var(--run)]">Rate</span>
+        ))}
       <span className="shrink-0 text-right">
         <span className="num block text-[18px] leading-5">
           {h.value}
