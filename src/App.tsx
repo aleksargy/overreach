@@ -17,6 +17,7 @@ import { RatingReveal } from './screens/football/RatingReveal'
 import { RunScreen } from './screens/run/RunScreen'
 import { GhostScreen } from './screens/run/GhostScreen'
 import { RunMapScreen } from './screens/run/RunMapScreen'
+import { ViennaScreen } from './screens/run/ViennaScreen'
 import { RaceReportScreen } from './screens/run/RaceReportScreen'
 import { ExerciseScreen } from './screens/lift/ExerciseScreen'
 import { ExerciseSheet, PickExerciseSheet } from './screens/lift/ExerciseSheets'
@@ -37,6 +38,7 @@ const routes: RouteObject[] = [
       { path: '/', element: <TodayScreen /> },
       { path: '/run', element: <RunScreen /> },
       { path: '/run/map', element: <RunMapScreen /> },
+      { path: '/run/vienna', element: <ViennaScreen /> },
       { path: '/race/:id', element: <RaceReportScreen /> },
       { path: '/ghost/:id', element: <GhostScreen /> },
       { path: '/feed', element: <FeedScreen /> },
