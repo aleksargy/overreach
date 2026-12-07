@@ -5,7 +5,7 @@ import { SAMPLE_PROGRAMME, SAMPLE_ROUTINES, exercisesOf } from './exercises'
 import { SAMPLE_PROFILE, buildSample, sampleStreamFor, type SampleData } from './sample'
 import { useStore } from './store'
 import type { Activity, BodyEntry, Daily, Exercise, GarminActivity, Match, Profile, Programme, Routine, Stream, TabKey, Workout } from './types'
-import { analyseFootball, gamesToRate, usualFormatAt, withWatchLines, type FootballAnalysis } from '../lib/football'
+import { analyseFootball, gamesToRate, isGame, markTraining, usualFormatAt, withWatchLines, type FootballAnalysis } from '../lib/football'
 import { byEquipment, currentProgramme, liftSummary, mondayOf } from '../lib/lift'
 import { isoDay } from '../lib/format'
 import { loadModel, srpeLoad, trimp, zoneBounds, zoneSecondsFromAvg, type LoadModel } from '../lib/load'
@@ -113,8 +113,9 @@ function upcoming(slots: Slot[], now: Date, matches: Match[], pick: (s: Slot) =>
     if (next && at >= next.at) continue
     const days = differenceInCalendarDays(at, now)
     const when = days === 0 ? (at.getHours() >= 18 ? 'tonight' : 'today') : days === 1 ? 'tomorrow' : format(at, 'EEEE')
-    const fmt = slot.sport === 'football' ? (usualFormatAt(at, matches) ?? (Number(slot.kind) || undefined)) : undefined
-    const what = slot.sport === 'football' ? (fmt ? `${fmt}-a-side` : 'football') : (SPORT_PLAN[slot.sport] ?? slot.sport)
+    const game = slot.sport === 'football' && !slot.training
+    const fmt = game ? (usualFormatAt(at, matches) ?? (Number(slot.kind) || undefined)) : undefined
+    const what = slot.training ? 'training' : game ? (fmt ? `${fmt}-a-side` : 'football') : (SPORT_PLAN[slot.sport] ?? slot.sport)
     next = { slot, at, label: `${what} ${when}`, format: fmt }
   }
   return next
@@ -127,6 +128,7 @@ export function useWorld(): World {
       matches: st.matches,
       hidden: st.hiddenMatchIds,
       skipped: st.skippedRatings,
+      training: st.training,
       workouts: st.workouts,
       custom: st.customExercises,
       edits: st.exerciseEdits,
@@ -173,16 +175,20 @@ export function useWorld(): World {
 
     const base = live ? fromGarmin(s.garmin!.activities, s.profile, s.workouts) : (sample?.activities ?? [])
     const linkedWorkouts = new Set(base.map((a) => a.workoutId).filter(Boolean))
-    const activities = [...base, ...s.workouts.filter((w) => w.end && !linkedWorkouts.has(w.id)).map((w) => workoutToActivity(w, s.profile))].sort((a, b) =>
+    const sessions = [...base, ...s.workouts.filter((w) => w.end && !linkedWorkouts.has(w.id)).map((w) => workoutToActivity(w, s.profile))].sort((a, b) =>
       b.start.localeCompare(a.start),
     )
-    const byId = new Map(activities.map((a) => [a.id, a]))
+    const footballById = new Map(sessions.filter((a) => a.sport === 'football').map((a) => [a.id, a]))
 
     const userByActivity = new Set(s.matches.map((m) => m.activityId).filter(Boolean))
     // a rating saved before its game's summary was last made again shows that summary's watch lines (a fade that isn't one comes out)
-    const yours = s.matches.map((m) => (m.activityId ? withWatchLines(m, byId.get(m.activityId)?.football) : m))
+    const yours = s.matches.map((m) => (m.activityId ? withWatchLines(m, footballById.get(m.activityId)?.football) : m))
     const matches = [...yours, ...(sample?.matches ?? []).filter((m) => !s.hidden.includes(m.id) && !userByActivity.has(m.activityId))].sort((a, b) => b.date.localeCompare(a.date))
     const matchByActivity = new Map(matches.filter((m) => m.activityId).map((m) => [m.activityId!, m]))
+
+    // a session you said was training isn't a game, unless it's been rated as one since
+    const activities = markTraining(sessions, s.training, (id) => matchByActivity.has(id))
+    const byId = new Map(activities.map((a) => [a.id, a]))
 
     const dailies = live ? s.garmin!.dailies : (sample?.dailies ?? [])
     const body = [...s.body, ...(live ? s.garmin!.body : (sample?.body ?? []))].sort((a, b) => b.date.localeCompare(a.date))
@@ -191,7 +197,7 @@ export function useWorld(): World {
     const slots = recurringSlots(activities, now)
 
     const next = upcoming(slots, now, matches)
-    const nextFootball = upcoming(slots, now, matches, (s) => s.sport === 'football')
+    const nextFootball = upcoming(slots, now, matches, (s) => s.sport === 'football' && !s.training)
 
     const unrated = gamesToRate(activities, (id) => matchByActivity.has(id), s.skipped, now)
 
@@ -200,13 +206,7 @@ export function useWorld(): World {
       recovery: standout(recoverySeries(dailies), t),
       run: standout(runSeries(activities, now), t),
       lift: standout(liftSeries(workouts, exerciseById, body.find((b) => b.weightKg)?.weightKg), t),
-      football: standout(
-        footballSeries(
-          matches,
-          activities.filter((a) => a.sport === 'football'),
-        ),
-        t,
-      ),
+      football: standout(footballSeries(matches, activities.filter(isGame)), t),
       body: standout(weightSeries(body), t),
     }
     const hidden = new Set(s.profile.hiddenTabs ?? [])

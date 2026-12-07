@@ -10,6 +10,7 @@
 6. Once there are ten or so rated games in each format, revisit `PAR`, `ENGINE_RANGE` and `BIG_MARGIN` in `src/lib/football.ts`. They're judgement calls, not fitted to data. Since 18 Nov metres a minute and sprints per 10 minutes count minutes played, not half time, so they read about a tenth higher than before.
 7. Half time on Alex's own games: that the report's halves start and stop where he paused the watch, and where a game he didn't pause had its break. A lap pressed at half time would be one more thing to read, if he does that.
 8. Check the season heatmap's ends on real data (it says so when it can't tell). Ghosts: loops run the other way round would be the next step.
+9. Training, on Alex's own sessions: whether picking Training in the log sheet each week is quick enough, or the rating prompt should offer it in one tap, or guess it from the time of week he trains. And whether a training session's page wants anything a game's doesn't (its load, the watch's training effect).
 
 ## Not checked yet
 

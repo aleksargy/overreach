@@ -524,6 +524,35 @@ const SCREENS = [
   ['help-lift', '/help#lift'],
   ['help-programme', '/help#programme'],
   ['help-football', '/help#football'],
+  // a session that was training: Training picked in the sheet a game is rated in, then saved; it's then in All
+  // activity, and its page has what the watch saw. Near the end, since it marks the game to rate as training.
+  [
+    'training-sheet',
+    {
+      from: '/football',
+      async sheet(page) {
+        const rate = page.getByRole('button', { name: /^Rate / }).first()
+        if (!(await rate.count())) return false
+        await rate.click()
+        await page.waitForTimeout(500)
+        await page.getByRole('button', { name: 'Training', exact: true }).click()
+      },
+      async after(page) {
+        await page.getByRole('button', { name: 'Save as training' }).click()
+        await page.waitForTimeout(500)
+      },
+    },
+  ],
+  [
+    'training-feed',
+    {
+      from: '/feed',
+      async sheet(page) {
+        await page.evaluate(() => scrollTo(0, 0))
+      },
+    },
+  ],
+  ['training', { from: '/feed', link: 'a[href^="/activity/"]:has(.pill:text-is("Training"))' }],
   // a match logged from scratch and rated: the number counting up on the gold tile. Last, since it saves a match.
   [
     'reveal',

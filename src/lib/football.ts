@@ -142,10 +142,19 @@ export function formatOf(a: Pick<Activity, 'id' | 'start' | 'kind'>, matches: Ma
 /** a game older than this isn't asked about any more: you won't remember it well enough to rate */
 export const RATE_DAYS = 14
 
-/** Football activities worth asking you to rate: unrated, not skipped, and recent enough to remember. */
+/** A football session that was a game: everything but training. */
+export const isGame = (a: Activity) => a.sport === 'football' && !a.training
+
+/** Your sessions, with the football you said was training marked as such, unless it's been rated as a game since. */
+export function markTraining(activities: Activity[], training: readonly string[], rated: (activityId: string) => boolean): Activity[] {
+  const ids = new Set(training.filter((id) => !rated(id)))
+  return ids.size ? activities.map((a) => (a.sport === 'football' && ids.has(a.id) ? { ...a, training: true } : a)) : activities
+}
+
+/** Games worth asking you to rate: unrated, not skipped, not training, and recent enough to remember. */
 export function gamesToRate(activities: Activity[], rated: (activityId: string) => boolean, skipped: readonly string[], now: Date): Activity[] {
   const from = now.getTime() - RATE_DAYS * 86_400_000
-  return activities.filter((a) => a.sport === 'football' && !rated(a.id) && !skipped.includes(a.id) && Date.parse(a.start) >= from)
+  return activities.filter((a) => isGame(a) && !rated(a.id) && !skipped.includes(a.id) && Date.parse(a.start) >= from)
 }
 
 export const SPRINT_MPS = 5.0 // 18 km/h

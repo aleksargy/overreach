@@ -6,6 +6,8 @@ import {
   baselineFor,
   formatOf,
   gamesToRate,
+  isGame,
+  markTraining,
   playerCard,
   projectToPitch,
   rateMatch,
@@ -21,6 +23,7 @@ import {
   type Physical,
 } from '../src/lib/football'
 import { rng } from '../src/lib/rng'
+import { recurringSlots } from '../src/lib/schedule'
 
 const match = (id: string, date: string, format: Format, over: Partial<Match> = {}): Match => ({
   id,
@@ -333,13 +336,58 @@ test('a rating saved with the old fade loses it once the game’s summary is up 
   assert.equal(withWatchLines(saved, { ...summary, v: 2 }), saved)
 })
 
-test('only recent games you haven’t rated or skipped are asked about', () => {
+test('only recent games you haven’t rated, skipped or said were training are asked about', () => {
   const now = new Date('2026-10-25T12:00:00Z')
   const game = (id: string, daysAgo: number) => ({ id, sport: 'football', start: new Date(now.getTime() - daysAgo * 86_400_000).toISOString() }) as Activity
-  const asked = gamesToRate([game('fresh', 2), game('rated', 3), game('skipped', 4), game('june', 120)], (id) => id === 'rated', ['skipped'], now)
+  const sessions = markTraining([game('fresh', 2), game('rated', 3), game('skipped', 4), game('june', 120), game('training', 1)], ['training'], () => false)
+  const asked = gamesToRate(sessions, (id) => id === 'rated', ['skipped'], now)
   assert.deepEqual(
     asked.map((a) => a.id),
     ['fresh'],
+  )
+})
+
+test('a session said to be training isn’t a game, unless it’s been rated as one since', () => {
+  const at = (id: string, sport: Activity['sport'] = 'football') => ({ id, sport, start: '2026-11-25T19:00:00Z' }) as Activity
+  const sessions = [at('wed'), at('sun'), at('rated'), at('run', 'run')]
+  const marked = markTraining(sessions, ['wed', 'rated', 'run', 'gone'], (id) => id === 'rated')
+  assert.deepEqual(
+    marked.map((a) => [a.id, !!a.training, isGame(a)]),
+    [
+      ['wed', true, false],
+      ['sun', false, true],
+      ['rated', false, true],
+      ['run', false, false],
+    ],
+  )
+  // nothing said to be training: the same list back
+  assert.equal(
+    markTraining(sessions, [], () => false),
+    sessions,
+  )
+})
+
+test('training you do every week is a slot of its own, never the next game', () => {
+  const now = new Date('2026-11-30T12:00:00')
+  // Wednesday training at 19:00 and Sunday games at 10:30, four weeks of each; one Wednesday a game at the same time
+  const day = (weeksAgo: number, dow: number, h: number, m: number) => {
+    const d = new Date(now)
+    d.setDate(d.getDate() - weeksAgo * 7 - ((d.getDay() - dow + 7) % 7))
+    d.setHours(h, m, 0, 0)
+    return d.toISOString()
+  }
+  const sessions = [
+    ...[1, 2, 3, 4].map((k) => ({ id: `t${k}`, sport: 'football', start: day(k, 3, 19, 0), training: k !== 4 })),
+    ...[0, 1, 2, 3].map((k) => ({ id: `g${k}`, sport: 'football', start: day(k, 0, 10, 30) })),
+    { id: 't0', sport: 'football', start: day(0, 3, 19, 5), training: true },
+  ] as Activity[]
+  const slots = recurringSlots(sessions, now)
+  assert.deepEqual(
+    slots.map((s) => [s.dow, s.hour, !!s.training, s.count]),
+    [
+      [3, 19, true, 4],
+      [0, 10, false, 4],
+    ],
   )
 })
 

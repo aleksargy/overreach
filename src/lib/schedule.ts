@@ -9,18 +9,20 @@ export interface Slot {
   minute: number
   count: number
   kind?: string
+  /** football you train at, not a game */
+  training?: boolean
 }
 
 const DOW = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
-/** Find sessions you do on the same weekday at roughly the same time, at least 4 times in 8 weeks. */
+/** Find sessions you do on the same weekday at roughly the same time, at least 4 times in 8 weeks. Training and games are kept apart. */
 export function recurringSlots(activities: Activity[], now = new Date()): Slot[] {
   const since = addDays(now, -56).getTime()
   const groups = new Map<string, { a: Activity; d: Date }[]>()
   for (const a of activities) {
     const d = parseISO(a.start)
     if (d.getTime() < since) continue
-    const key = `${a.sport}|${getDay(d)}|${Math.round((getHours(d) * 60 + getMinutes(d)) / 60)}`
+    const key = `${a.sport}${a.training ? ' training' : ''}|${getDay(d)}|${Math.round((getHours(d) * 60 + getMinutes(d)) / 60)}`
     const list = groups.get(key) ?? []
     list.push({ a, d })
     groups.set(key, list)
@@ -38,6 +40,7 @@ export function recurringSlots(activities: Activity[], now = new Date()): Slot[]
       minute: (Math.round((med % 60) / 15) * 15) % 60,
       count: list.length,
       kind: list[0].a.kind,
+      training: list[0].a.training,
     })
   }
   return slots.sort((a, b) => b.count - a.count)

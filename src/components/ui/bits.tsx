@@ -79,7 +79,8 @@ export function Segmented<T extends string | number>({
   size = 'md',
 }: {
   value: T
-  options: { value: T; label: ReactNode }[]
+  /** `grow`: how much wider than the others an option is, for a longer label */
+  options: { value: T; label: ReactNode; grow?: number }[]
   onChange: (v: T) => void
   size?: 'sm' | 'md'
 }) {
@@ -93,6 +94,7 @@ export function Segmented<T extends string | number>({
             key={String(o.value)}
             onClick={() => onChange(o.value)}
             aria-pressed={on}
+            style={o.grow ? { flexGrow: o.grow } : undefined}
             className={`relative min-w-0 flex-1 rounded-full px-1 transition-colors duration-150 ${size === 'sm' ? 'h-8 text-[13px]' : 'h-[34px] text-[13.5px]'} ${on ? 'font-bold text-ink-0' : 'font-semibold text-fg-3'}`}
           >
             {on && <motion.span layoutId={id} className="absolute inset-0 rounded-full bg-fg" transition={{ type: 'spring', stiffness: 520, damping: 42 }} />}

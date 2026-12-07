@@ -21,7 +21,7 @@ const saved = (sync: UserData['sync'] | { mode: 'sample' }): UserData =>
 test('a phone that never synced starts blank rather than on sample data, and a connected one stays connected', () => {
   // before 4, not having synced was mode 'sample', and it showed the sample athlete
   const blank = upgrade(saved({ mode: 'sample' }))
-  assert.deepEqual([blank.version, blank.sync.mode, blank.sync.demo], [6, 'off', undefined])
+  assert.deepEqual([blank.version, blank.sync.mode, blank.sync.demo], [7, 'off', undefined])
   const live = upgrade(saved({ mode: 'live', passphrase: 'x', lastSync: '2026-11-17T08:00:00Z' }))
   assert.deepEqual([live.sync.mode, live.sync.passphrase], ['live', 'x'])
   // and the Demo switch stays where it was put
@@ -54,7 +54,7 @@ test('sessions saved before they said what each exercise was done with take what
     workouts: [session('a', 'lateral-raise'), session('b', 'bench-press'), session('c', 'custom-press'), session('d', 'lateral-raise', 'dumbbell'), session('e', 'gone')],
   } as unknown as UserData
   const after = upgrade(before)
-  assert.equal(after.version, 6)
+  assert.equal(after.version, 7)
   assert.deepEqual(
     after.workouts.map((w) => w.exercises[0].equipment),
     // as it's set now, as it comes, your own exercise's, one that already says, and an exercise that's gone
@@ -62,4 +62,20 @@ test('sessions saved before they said what each exercise was done with take what
   )
   // and nothing else about them moves
   assert.deepEqual(upgrade(after).workouts, after.workouts)
+})
+
+test('a phone saved before training has none; marking a session as training takes its match with it, and rating it makes it a game again', async () => {
+  assert.deepEqual(upgrade(saved({ mode: 'live' })).training, [])
+  const { useStore } = await import('../src/data/store')
+  const game = { id: 'm-1', activityId: 'g-wed', date: '2026-12-02T19:00:00Z' } as unknown as UserData['matches'][number]
+  useStore.setState({ matches: [game], hiddenMatchIds: [], training: [] })
+  useStore.getState().saveTraining('g-wed', 'm-1')
+  let s = useStore.getState()
+  assert.deepEqual([s.training, s.matches, s.hiddenMatchIds], [['g-wed'], [], ['m-1']])
+  // marked twice is marked once
+  useStore.getState().saveTraining('g-wed')
+  assert.deepEqual(useStore.getState().training, ['g-wed'])
+  useStore.getState().saveMatch({ ...game, id: 'm-2' })
+  s = useStore.getState()
+  assert.deepEqual([s.training, s.matches.map((m) => m.id)], [[], ['m-2']])
 })

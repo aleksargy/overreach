@@ -14,14 +14,17 @@ export interface UserData {
   /**
    * 2: matches have points (what went well and badly) instead of moments. 3: your workouts start empty, without
    * the four starters. 4: a phone that hasn't synced starts blank (sync mode 'off'), and sample data is the Demo switch.
-   * 5: programmes. 6: every logged exercise says what it was done with (`withEquipment`).
+   * 5: programmes. 6: every logged exercise says what it was done with (`withEquipment`). 7: football sessions you
+   * said were training.
    */
-  version: 6
+  version: 7
   profile: Profile
   matches: Match[]
   hiddenMatchIds: string[]
   /** football activities you chose not to rate */
   skippedRatings: string[]
+  /** football activities that were training, not games: never asked about, and left out of the season */
+  training: string[]
   workouts: Workout[]
   customExercises: Exercise[]
   exerciseEdits: Record<string, Partial<Exercise>>
@@ -44,12 +47,13 @@ export interface GarminCache {
 const START_DEMO = !!import.meta.env && (import.meta.env.VITE_PREVIEW === '1' || import.meta.env.VITE_DEMO === '1')
 
 const EMPTY: UserData = {
-  version: 6,
+  version: 7,
   // the sample athlete's heart rates until the watch says otherwise, but no name: it's yours to give
   profile: { ...SAMPLE_PROFILE, name: '' },
   matches: [],
   hiddenMatchIds: [],
   skippedRatings: [],
+  training: [],
   workouts: [],
   customExercises: [],
   exerciseEdits: {},
@@ -69,6 +73,8 @@ interface State extends UserData {
   deleteMatch: (id: string) => void
   /** stop asking to rate this game */
   skipRating: (activityId: string) => void
+  /** a football session was training, not a game; the match logged for it, if there was one, goes */
+  saveTraining: (activityId: string, matchId?: string) => void
   startWorkout: (routine?: Routine) => void
   updateActive: (fn: (w: Workout) => Workout) => void
   finishWorkout: (srpe: number) => Workout | null
@@ -146,12 +152,13 @@ async function save(key: string, value: unknown) {
 export function upgrade(u: UserData): UserData {
   return {
     ...u,
-    version: 6,
+    version: 7,
     matches: (u.matches ?? []).map(withPoints),
     // before 6 a session didn't say what each exercise was done with: it takes what the exercise is on now
     workouts: withEquipment(u.workouts ?? [], new Map(exercisesOf(u.customExercises ?? [], u.exerciseEdits ?? {}).map((e) => [e.id, e]))),
     routines: withoutStarters(u.routines ?? [], u.workouts ?? []),
     programmes: u.programmes ?? [],
+    training: u.training ?? [],
     // before 4, a phone that hadn't synced said 'sample' and showed sample data; now it shows only what you log
     sync: { ...u.sync, mode: u.sync?.mode === 'live' ? 'live' : 'off' },
   }
@@ -159,11 +166,12 @@ export function upgrade(u: UserData): UserData {
 
 function pickUser(s: State): UserData {
   return {
-    version: 6,
+    version: 7,
     profile: s.profile,
     matches: s.matches,
     hiddenMatchIds: s.hiddenMatchIds,
     skippedRatings: s.skippedRatings,
+    training: s.training,
     workouts: s.workouts,
     customExercises: s.customExercises,
     exerciseEdits: s.exerciseEdits,
@@ -202,10 +210,12 @@ export const useStore = create<State>()((set, get) => ({
 
   setProfile: (p) => set((s) => ({ profile: { ...s.profile, ...p } })),
 
+  // a session rated as a match is a game, whatever it was before
   saveMatch: (m) =>
     set((s) => ({
       matches: [m, ...s.matches.filter((x) => x.id !== m.id)],
       hiddenMatchIds: m.id.startsWith('m-s-') ? [...new Set([...s.hiddenMatchIds, m.id])] : s.hiddenMatchIds,
+      training: s.training.filter((id) => id !== m.activityId),
     })),
 
   deleteMatch: (id) =>
@@ -215,6 +225,12 @@ export const useStore = create<State>()((set, get) => ({
     })),
 
   skipRating: (activityId) => set((s) => ({ skippedRatings: [...new Set([...s.skippedRatings, activityId])] })),
+
+  saveTraining: (activityId, matchId) =>
+    set((s) => ({
+      training: [...new Set([...s.training, activityId])],
+      ...(matchId && { matches: s.matches.filter((x) => x.id !== matchId), hiddenMatchIds: [...new Set([...s.hiddenMatchIds, matchId])] }),
+    })),
 
   startWorkout: (routine) => {
     const exercises = (routine?.items ?? []).map((item) => ({
