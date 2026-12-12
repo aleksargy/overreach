@@ -110,7 +110,7 @@ GitHub Actions does the deploying, so a deploy only happens after the checks pas
 
 ## Map data
 
-- Country lines: [Natural Earth](https://www.naturalearthdata.com/), public domain (`src/data/countries.txt`, from `scripts/countries.mjs`).
+- Country lines: [Natural Earth](https://www.naturalearthdata.com/), public domain (`src/data/countries.txt` and `src/data/countries-10m/`, from `scripts/countries.mjs`).
 - Vienna's streets: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, under the Open Database License (`src/data/vienna.txt`, from `scripts/vienna.mjs` through the Overpass API).
 - Vienna's districts: Stadt Wien – [data.wien.gv.at](https://data.wien.gv.at), CC BY 4.0 (in the same file).
 

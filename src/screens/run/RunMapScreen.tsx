@@ -3,12 +3,14 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Navigate, useNavigate } from 'react-router'
 import { useWorld } from '../../data/world'
-import { outlinesOf, runWorldOf, type Box, type WorldLine } from '../../lib/routes'
+import { outlinesOf, runWorldOf, tilesIn, type Box, type WorldLine } from '../../lib/routes'
 
-/** the most zoomed in, px a world unit: about 30 m to a point at Vienna's latitude, finer than an outline's 100 m steps */
+/** the most zoomed in, px a world unit: about 3 m a pixel at Vienna's latitude, finer than an outline's 100 m steps */
 const MOST_IN = 2 ** 23
-/** countries fade out between these (px a world unit, zoom 8 to 11): Natural Earth's 1:50m lines are a kilometre or so out, fine for a country and wrong beside a street */
-const FADE: [number, number] = [2 ** 16, 2 ** 19]
+/** from here in (px a world unit, zoom 5) the countries are drawn from Natural Earth's 1:10m, a tile at a time */
+const DETAIL = 2 ** 13
+/** the 1:10m tiles, each loaded the first time it's in view; a tile of open sea has no file */
+const TILES = import.meta.glob<string>('../../data/countries-10m/*.txt', { query: '?raw', import: 'default' })
 /** a place smaller than this on screen (px) is a dot, so it can be found from far out */
 const DOT_PX = 14
 /** room round home's runs when the map opens (px) */
@@ -24,7 +26,7 @@ interface View {
  * Every run on a map you can move about on, full screen: drag to move, pinch or scroll to zoom, double-tap to zoom in.
  * It opens on home's runs, as the Run tab draws them; zoom out and the places run in away from home (a holiday, a race
  * somewhere else) show as dots until they're big enough to see. Runs are light on the dark, faint on their own and
- * brighter where they run over each other; countries are thin white lines, fading out as the streets come in.
+ * brighter where they run over each other; countries are thin white lines, finer as you zoom in.
  */
 export function RunMapScreen() {
   const w = useWorld()
@@ -42,6 +44,8 @@ export function RunMapScreen() {
       alive = false
     }
   }, [])
+  // the 1:10m tiles loaded so far, kept across loads: undefined while one is on its way
+  const tiles = useRef(new Map<string, WorldLine[] | undefined>())
   const canvas = useRef<HTMLCanvasElement>(null)
   // where the map is: the world point in the middle of the screen, and px a world unit; kept across loads
   const view = useRef<View | undefined>(undefined)
@@ -57,6 +61,31 @@ export function RunMapScreen() {
     let H = 0
     let frame = 0
     let fly: { from: View; to: View; t0: number } | undefined
+    let alive = true
+
+    // the 1:10m outlines in a box, once every tile it touches is in; the ones not in yet are sent for
+    const finer = (b: Box): WorldLine[] | undefined => {
+      let ready = true
+      const out: WorldLine[] = []
+      for (const key of tilesIn(b)) {
+        const load = TILES[`../../data/countries-10m/${key}.txt`]
+        if (!load) continue
+        if (!tiles.current.has(key)) {
+          tiles.current.set(key, undefined)
+          load().then(
+            (text) => {
+              tiles.current.set(key, outlinesOf(text))
+              if (alive) schedule()
+            },
+            () => tiles.current.delete(key),
+          )
+        }
+        const lines = tiles.current.get(key)
+        if (lines) for (const l of lines) out.push(l)
+        else ready = false
+      }
+      return ready ? out : undefined
+    }
 
     // the view that shows a box, with room round it
     const fit = (b: Box): View => {
@@ -106,12 +135,18 @@ export function RunMapScreen() {
           ly = sy
         }
       }
-      // countries: thin white lines, fading out as the streets come in
-      const fade = Math.max(0, Math.min(1, (Math.log2(FADE[1]) - Math.log2(scale)) / (Math.log2(FADE[1]) - Math.log2(FADE[0]))))
-      if (outlines && fade > 0) {
+      // countries: thin white lines, from the 1:10m tiles closer in (the tiles round the view sent for too, so a drag
+      // finds them in), and from the 1:50m until they're all in
+      let countries = outlines
+      if (scale >= DETAIL) {
+        const [hw, hh] = [W / 2 / scale, H / 2 / scale]
+        finer([cx - 2 * hw, cy - 2 * hh, cx + 2 * hw, cy + 2 * hh])
+        countries = finer([cx - hw, cy - hh, cx + hw, cy + hh]) ?? outlines
+      }
+      if (countries) {
         ctx.beginPath()
-        for (const o of outlines) if (seen(o.box)) trace(o.xy)
-        ctx.strokeStyle = `rgba(${fg},${(0.45 * fade).toFixed(3)})`
+        for (const o of countries) if (seen(o.box)) trace(o.xy)
+        ctx.strokeStyle = `rgba(${fg},0.45)`
         ctx.lineWidth = 1
         ctx.lineJoin = 'round'
         ctx.stroke()
@@ -230,6 +265,7 @@ export function RunMapScreen() {
     c.addEventListener('pointercancel', up)
     c.addEventListener('wheel', wheel, { passive: false })
     return () => {
+      alive = false
       ro.disconnect()
       cancelAnimationFrame(frame)
       c.removeEventListener('pointerdown', down)

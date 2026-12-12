@@ -94,6 +94,65 @@ const SCREENS = [
       },
     },
   ],
+  [
+    'run-map-away',
+    {
+      from: '/run',
+      async sheet(page) {
+        const map = page.locator('a[href="/run/map"]').first()
+        if (!(await map.count())) return false
+        await map.click()
+        await page.waitForTimeout(1200)
+        const canvas = page.locator('canvas').first()
+        const wheel = (deltaY, at) =>
+          canvas.evaluate(
+            (c, [deltaY, at]) => {
+              const r = c.getBoundingClientRect()
+              const [x, y] = at ?? [r.width / 2, r.height / 2]
+              c.dispatchEvent(new WheelEvent('wheel', { deltaY, clientX: r.left + x, clientY: r.top + y, bubbles: true, cancelable: true }))
+            },
+            [deltaY, at],
+          )
+        // out to about Europe, as above, then in on the place furthest from home: the dot furthest from the middle, found
+        // again after each step in, since a pixel off from that far out is a street off by the end. Runs are the bluish
+        // pixels, so the grey country lines aren't taken for them
+        await wheel(2700)
+        await page.waitForTimeout(500)
+        const runs = (far) =>
+          canvas.evaluate((c, far) => {
+            const { data, width, height } = c.getContext('2d').getImageData(0, 0, c.width, c.height)
+            const k = c.width / c.getBoundingClientRect().width
+            const blue = []
+            for (let y = 1; y < height - 1; y++)
+              for (let x = 0; x < width; x++) {
+                const i = (y * width + x) * 4
+                if (data[i + 2] - data[i] >= 8 && data[i + 2] > 60) blue.push([x, y])
+              }
+            if (!blue.length) return undefined
+            const d = (p) => Math.hypot(p[0] - width / 2, p[1] - height / 2)
+            const edge = blue.reduce((b, p) => (d(p) > d(b) ? p : b))
+            const by = far ? blue.filter((p) => Math.hypot(p[0] - edge[0], p[1] - edge[1]) < 12 * k) : blue
+            return [by.reduce((t, p) => t + p[0], 0) / by.length / k, by.reduce((t, p) => t + p[1], 0) / by.length / k]
+          }, far)
+        let at = await runs(true)
+        if (!at) return false
+        for (let i = 0; i < 4 && at; i++) {
+          await wheel(-700, at)
+          await page.waitForTimeout(400)
+          at = await runs(false)
+        }
+        // and dragged into the middle
+        const box = await canvas.boundingBox()
+        if (at && box) {
+          await page.mouse.move(box.x + at[0], box.y + at[1])
+          await page.mouse.down()
+          await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 8 })
+          await page.mouse.up()
+        }
+        await page.waitForTimeout(900)
+      },
+    },
+  ],
   // fog of war, once there are runs in Vienna (--vienna): the whole city, then the district run most
   ['vienna', { from: '/run', link: 'a[href="/run/vienna"]' }],
   [
