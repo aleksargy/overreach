@@ -3,7 +3,8 @@ import { test } from 'node:test'
 import type { Activity } from '../src/data/types'
 import { KY, kxAt } from '../src/lib/ghost'
 import { readFileSync } from 'node:fs'
-import { outlinesOf, runMapOf, runWorldOf, toWorld } from '../src/lib/routes'
+import { existsSync, readdirSync } from 'node:fs'
+import { fromWorld, outlinesOf, runMapOf, runWorldOf, TILE, tilesIn, toWorld } from '../src/lib/routes'
 
 let n = 0
 /** a run measured from `at`, its outline starting `from` (metres east and north of `at`) and heading east */
@@ -110,4 +111,48 @@ test('the country outlines come back from their file onto the world map', () => 
     [...l.xy].map((v) => Math.round(v * 1e6) / 1e6),
     [...toWorld(0, 0), ...toWorld(1, 1)].map((v) => Math.round(v * 1e6) / 1e6),
   )
+})
+
+test('closer in, the countries come from 1:10m tiles, and the coast is nearer where it is', () => {
+  const dir = new URL('../src/data/countries-10m/', import.meta.url)
+  const tile = (key: string) => (existsSync(new URL(`${key}.txt`, dir)) ? outlinesOf(readFileSync(new URL(`${key}.txt`, dir), 'utf8')) : [])
+  // a box is in the tiles round it: one for a city, four where it sits on a corner (London, on the meridian and 50° N)
+  const around = (lat: number, lon: number, d: number) => {
+    const [x0, y0] = toWorld(lat + d, lon - d)
+    const [x1, y1] = toWorld(lat - d, lon + d)
+    return tilesIn([x0, y0, x1, y1])
+  }
+  assert.deepEqual(around(48.2, 16.4, 0.1), ['40_10'])
+  assert.deepEqual(around(50, 0, 0.5).sort(), ['40_-10', '40_0', '50_-10', '50_0'])
+  assert.deepEqual(
+    fromWorld(...toWorld(38.7, -9.1)).map((v) => Math.round(v * 1e6) / 1e6),
+    [38.7, -9.1],
+  )
+  // every tile decodes, and each of its lines starts inside it
+  const keys = readdirSync(dir).map((f) => f.replace('.txt', ''))
+  assert.ok(keys.length > 300, `${keys.length}`)
+  for (const key of keys) {
+    const [lat, lon] = key.split('_').map(Number)
+    const lines = tile(key)
+    assert.ok(lines.length > 0, key)
+    for (const l of lines) {
+      const [la, lo] = fromWorld(l.xy[0], l.xy[1])
+      assert.ok(la >= lat - 1e-3 && la <= lat + TILE + 1e-3 && lo >= lon - 1e-3 && lo <= lon + TILE + 1e-3, `${key}: ${la}, ${lo}`)
+    }
+  }
+  // Lisbon's seafront at Cais do Sodré is 1.7 km from the 1:50m coast and a few tens of metres from the 1:10m
+  const near = (lines: ReturnType<typeof outlinesOf>, lat: number, lon: number) => {
+    const [px, py] = toWorld(lat, lon)
+    let best = 1
+    for (const l of lines)
+      for (let i = 2; i + 1 < l.xy.length; i += 2) {
+        const [ax, ay, bx, by] = [l.xy[i - 2], l.xy[i - 1], l.xy[i], l.xy[i + 1]]
+        const t = Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2 || 1)))
+        best = Math.min(best, Math.hypot(ax + t * (bx - ax) - px, ay + t * (by - ay) - py))
+      }
+    return best * 40_075_000 * Math.cos((lat * Math.PI) / 180)
+  }
+  const coarse = outlinesOf(readFileSync(new URL('../src/data/countries.txt', import.meta.url), 'utf8'))
+  assert.ok(near(coarse, 38.7065, -9.1446) > 1000)
+  assert.ok(near(tile('30_-10'), 38.7065, -9.1446) < 100)
 })

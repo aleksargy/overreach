@@ -10,12 +10,16 @@
 //      sprints and top speed. Summaries made before they last gained something
 //      are brought up to date from the stream stored then, with no download.
 //   3. the weather for runs that have just been read (best effort, never blocks)
+//      and OpenStreetMap's coastlines and borders round where the runs went, a cell
+//      at a time, each once, for the run map close in (best effort, never blocks)
 //   4. activity history, 50 at a time, back HISTORY_DAYS
 //   5. health history, 180 days at a time, back HISTORY_DAYS
 
 import type { BodyEntry, Daily, GarminActivity, Stream } from '../../src/data/types'
+import { cellsOf } from '../../src/lib/coast'
 import { FOOTBALL_SUMMARY } from '../../src/lib/football'
 import { RUN_SUMMARY, summariseRun, summaryExtras } from '../../src/lib/running'
+import { COAST_LINES, fetchCoast, type StoredCoast } from './coast'
 import { fitFromDownload, footballSummary, streamFromFit } from './fit'
 import { GarminError, OutOfTime, type Garmin } from './garmin'
 import type { KV } from './kv'
@@ -45,6 +49,10 @@ const HEALTH_MAPPING = 3
 const ACTIVITY_MAPPING = 2
 /** runs and games this recent get their detail read once, for the RPE and feel you enter on the watch */
 const DETAIL_DAYS = 30
+/** cells of OpenStreetMap's lines fetched in one step at most, one after another */
+const COAST_CELLS = 4
+/** a failing outside service (the weather, the map) is left alone this long */
+const RETRY_MS = 30 * 60_000
 
 export interface SyncState {
   v: 1
@@ -65,6 +73,10 @@ export interface SyncState {
   weather?: string[]
   /** the weather service failed: leave it alone until then */
   weatherRetryAt?: string
+  /** the cells of OpenStreetMap's coastlines and borders stored so far (coast/<cell>), and the COAST_LINES they were made with */
+  coast?: { v: number; cells: string[] }
+  /** the map service failed: leave it alone until then */
+  coastRetryAt?: string
   /** runs stored before the running analysis existed have been queued for it */
   runsQueued?: boolean
   /** the HEALTH_MAPPING the stored days were read with; missing means the first one */
@@ -154,7 +166,7 @@ export interface StepOptions {
   /** how far back the history goes (default HISTORY_DAYS); shorter when trying a real account locally */
   historyDays?: number
   now?: Date
-  /** for the weather service; Garmin goes through `api` */
+  /** for the weather and map services; Garmin goes through `api` */
   fetch?: typeof fetch
 }
 
@@ -175,7 +187,7 @@ export async function runStep(opts: StepOptions): Promise<StepResult> {
   }
 }
 
-async function step({ kv, api, budgetMs, forceRecent = false, historyDays = HISTORY_DAYS, now = new Date(), fetch: weatherFetch }: StepOptions, t0: number): Promise<StepResult> {
+async function step({ kv, api, budgetMs, forceRecent = false, historyDays = HISTORY_DAYS, now = new Date(), fetch: outside }: StepOptions, t0: number): Promise<StepResult> {
   const calls0 = api.calls
   const time = () => budgetMs - (Date.now() - t0)
   const left = () => (api.calls - calls0 >= MAX_CALLS ? 0 : time())
@@ -343,7 +355,7 @@ async function step({ kv, api, budgetMs, forceRecent = false, historyDays = HIST
             const a = data.activities[id]
             return { id, at: a.run!.at!, time: new Date(Date.parse(a.start) + (a.durationS * 1000) / 2).toISOString() }
           }),
-          { fetch: weatherFetch, now },
+          { fetch: outside, now },
         )
         for (const [id, w] of got) data.activities[id] = { ...data.activities[id], run: { ...data.activities[id].run!, ...w } }
         // runs the service had nothing for are dropped rather than asked about forever
@@ -353,7 +365,31 @@ async function step({ kv, api, budgetMs, forceRecent = false, historyDays = HIST
         delete warnings.weather
       } catch (e) {
         warnings.weather = e instanceof Error ? e.message : String(e)
-        state.weatherRetryAt = new Date(now.getTime() + 30 * 60_000).toISOString()
+        state.weatherRetryAt = new Date(now.getTime() + RETRY_MS).toISOString()
+      }
+    }
+
+    // 3a. OpenStreetMap's coastlines and borders round where the runs went, for the run map close in: a cell at a
+    // time, each once. Like the weather it never holds the sync up, and a failure leaves it alone for half an hour
+    if (state.coast?.v !== COAST_LINES) state.coast = { v: COAST_LINES, cells: [] }
+    const stored = new Set(state.coast.cells)
+    const cells = cellsOf(Object.values(data.activities)).filter((c) => !stored.has(c))
+    if (cells.length && (!state.coastRetryAt || now.getTime() >= Date.parse(state.coastRetryAt))) {
+      for (const cell of cells.slice(0, COAST_CELLS)) {
+        // as long as a Garmin request could still run, and no longer than a slow answer is worth waiting for
+        const ms = Math.min(12_000, (api.deadline ?? Date.now() + 12_000) - Date.now() - 1_000)
+        if (time() < 6_000 || ms < 4_000) break
+        try {
+          const coast: StoredCoast = { v: COAST_LINES, at: now.toISOString(), text: await fetchCoast(cell, { fetch: outside, timeoutMs: ms }) }
+          await kv.set(`coast/${cell}`, coast)
+          state.coast.cells.push(cell)
+          state.coastRetryAt = undefined
+          delete warnings.map
+        } catch (e) {
+          warnings.map = e instanceof Error ? e.message : String(e)
+          state.coastRetryAt = new Date(now.getTime() + RETRY_MS).toISOString()
+          break
+        }
       }
     }
 

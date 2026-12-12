@@ -88,6 +88,22 @@ export async function fetchStream(activityId: string): Promise<Stream | null> {
   }
 }
 
+/**
+ * OpenStreetMap's coastlines and borders in a cell, as the server keeps them for the run map close in (lib/coast), or
+ * null when it has none there yet (or isn't there to ask). Only an answer that starts with the cell's own grid counts.
+ */
+export async function fetchCoast(cell: string, corner: [number, number]): Promise<string | null> {
+  try {
+    const res = await fetch(`/api/coast?cell=${encodeURIComponent(cell)}`, { headers: { 'x-overreach-key': useStore.getState().sync.passphrase ?? '' } })
+    if (!res.ok) return null
+    const text = await res.text()
+    const [, , west, south] = text.slice(0, text.indexOf('\n')).split(' ').map(Number)
+    return west === corner[1] && south === corner[0] ? text : null
+  } catch {
+    return null
+  }
+}
+
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** Store what the server has. Max and resting HR and the zones come from the watch: there's nowhere to set them here. */

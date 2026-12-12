@@ -186,9 +186,32 @@ export function runWorldOf(activities: Activity[]): RunWorld | undefined {
   return { runs: lines, places, start }
 }
 
+/** A point on the world map back in latitude and longitude. */
+export function fromWorld(x: number, y: number): [number, number] {
+  return [(Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180) / Math.PI, x * 360 - 180]
+}
+
+/** the size of a tile of the finer outlines (degrees), as scripts/countries.mjs cuts them */
+export const TILE = 10
+
 /**
- * The country outlines kept in src/data/countries.txt (scripts/countries.mjs): the quantization on the first line,
- * then an outline a line, its quantized steps in Google's polyline encoding. Each comes back on the world map.
+ * The tiles of the finer outlines (src/data/countries-10m/) a box on the world map touches, by name: each is named
+ * after its south-west corner, `30_30` for 30–40° N and 30–40° E.
+ */
+export function tilesIn(box: Box): string[] {
+  const [north, west] = fromWorld(box[0], box[1])
+  const [south, east] = fromWorld(box[2], box[3])
+  const row = (lat: number) => Math.max(0, Math.min(180 / TILE - 1, Math.floor((lat + 90) / TILE)))
+  const col = (lon: number) => Math.max(0, Math.min(360 / TILE - 1, Math.floor((lon + 180) / TILE)))
+  const out: string[] = []
+  for (let r = row(south); r <= row(north); r++) for (let c = col(west); c <= col(east); c++) out.push(`${r * TILE - 90}_${c * TILE - 180}`)
+  return out
+}
+
+/**
+ * Country outlines kept as text (scripts/countries.mjs): src/data/countries.txt for the world, and a tile of
+ * src/data/countries-10m/ for closer in. The quantization is on the first line, then an outline a line, its quantized
+ * steps in Google's polyline encoding. Each comes back on the world map.
  */
 export function outlinesOf(text: string): WorldLine[] {
   const [head, ...rest] = text.split('\n')

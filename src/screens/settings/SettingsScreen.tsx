@@ -290,7 +290,8 @@ function ServerLine({ st }: { st: { ok?: ServerStatus; error?: string } }) {
   if (st.error) return <p className="text-[13px] leading-snug text-bad">{st.error}</p>
   const s = st.ok!
   if (!s.hasKey) return <p className="text-[13px] leading-snug text-bad">The passphrase works. Now add GARMIN_PERSONAL_API_KEY in Netlify and redeploy.</p>
-  const warn = Object.keys(s.warnings ?? {})
+  // Garmin's endpoints only: the weather and the map are extras that try again on their own
+  const warn = Object.keys(s.warnings ?? {}).filter((k) => k !== 'weather' && k !== 'map')
   return (
     <div className="flex flex-col gap-1 text-[13px] leading-snug text-fg-3">
       <span className="flex items-center gap-1.5">
