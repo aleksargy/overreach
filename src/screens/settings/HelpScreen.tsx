@@ -48,7 +48,7 @@ const TOPICS: { key: string; title: string; lines: string[] }[] = [
       'A warm-up or a drop set on a lift with weight can be bodyweight: type 0.',
       'Lifts on one belt are logged a round at a time, with one box for the belt: type it once and it goes on each of them. Split, behind ⋯, gives each its own card again.',
       'Tap a set’s number (in a round, the lift’s tag) to make it a warm-up (W) or a drop set (D). A drop set starts a fifth lighter, or as far down as last time. Warm-ups and drop sets count as work but never move a target or set a best.',
-      'On a barbell lift the plates drawn are what goes on each side for your next set, on a 20 kg bar. A weight the plates down to 1.25 can’t make has none drawn.',
+      'On a barbell lift the plates drawn are what goes on each side for your next set, on a 20 kg bar: the fewest that make it, 2 kg plates included. A weight they can’t make has none drawn.',
       'A set that’s a new best turns its tick sage, at the session’s heaviest weight.',
       'What you change in the logger is today’s: a lift or a set added or taken out, one moved, two joined. Finish offers to keep it in the workout; switch that off and the workout stays as it was.',
     ],

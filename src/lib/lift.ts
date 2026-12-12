@@ -917,20 +917,33 @@ function mainLine(ex: Pick<Exercise, 'kind'>, w: SetEntry[]): string {
   return w.map((s) => setText(ex, s)).join(', ')
 }
 
+/** the plates there are, biggest first: Alex's gym has 2 kg ones too */
+export const PLATES = [25, 20, 15, 10, 5, 2.5, 2, 1.25]
+
 /**
- * Plates per side for a barbell load, or none when they can't make it: 46.5 on a 20 kg bar is 13.25 a side, which
- * 10 and 2.5 come 0.75 short of, and drawing those said 45.
+ * Plates per side for a barbell load, the fewest that make it exactly, biggest first; none when they can't. (46.5 on
+ * a 20 kg bar is 13.25 a side: 10, 2 and 1.25. Taking the biggest that fit drew 10 and 2.5, which make 45.)
  */
 export function plates(total: number, bar = 20): number[] {
+  // in quarters of a kilo, which every plate is a whole number of
+  const side = Math.round(((total - bar) / 2) * 4)
+  if (side <= 0 || Math.abs(side - ((total - bar) / 2) * 4) > 1e-6) return []
+  const units = PLATES.map((p) => Math.round(p * 4))
+  // the fewest plates for each amount up to the side's, and the biggest plate that starts it
+  const fewest = new Array<number>(side + 1).fill(Infinity)
+  const first = new Array<number>(side + 1).fill(-1)
+  fewest[0] = 0
+  for (let a = 1; a <= side; a++)
+    units.forEach((u, i) => {
+      if (u <= a && fewest[a - u] + 1 < fewest[a]) {
+        fewest[a] = fewest[a - u] + 1
+        first[a] = i
+      }
+    })
+  if (!Number.isFinite(fewest[side])) return []
   const out: number[] = []
-  let side = (total - bar) / 2
-  for (const p of [25, 20, 15, 10, 5, 2.5, 1.25]) {
-    while (side >= p - 1e-9) {
-      out.push(p)
-      side -= p
-    }
-  }
-  return Math.abs(side) < 1e-6 ? out : []
+  for (let a = side; a > 0; a -= units[first[a]]) out.push(PLATES[first[a]])
+  return out.sort((x, y) => y - x)
 }
 
 export interface LiftRecord {

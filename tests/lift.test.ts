@@ -466,11 +466,15 @@ test('a top set over its range goes up a step, not to the bottom of the range', 
   assert.deepEqual([far.move, far.kg], ['up', 95])
 })
 
-test('plates are drawn only when they make the weight', () => {
+test('plates are the fewest that make the weight, and none when they can’t', () => {
   assert.deepEqual(plates(97.5), [25, 10, 2.5, 1.25])
   assert.deepEqual(plates(45), [10, 2.5])
-  // 13.25 a side: 10 and 2.5 would have said 45
-  assert.deepEqual(plates(46.5), [])
+  // 13.25 a side, with the 2 kg plates: the biggest that fit, 10 and 2.5, would have said 45
+  assert.deepEqual(plates(46.5), [10, 2, 1.25])
+  assert.deepEqual(plates(44), [10, 2])
+  assert.deepEqual(plates(28), [2, 2])
+  // nothing makes a quarter of a kilo a side, and an empty bar has nothing on it
+  assert.deepEqual(plates(20.5), [])
   assert.deepEqual(plates(20), [])
 })
 
