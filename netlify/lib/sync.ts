@@ -168,6 +168,8 @@ export interface StepOptions {
   now?: Date
   /** for the weather and map services; Garmin goes through `api` */
   fetch?: typeof fetch
+  /** how a full map server is waited for before it's asked again (tests pass one that doesn't wait) */
+  wait?: (ms: number) => Promise<void>
 }
 
 export async function runStep(opts: StepOptions): Promise<StepResult> {
@@ -187,7 +189,7 @@ export async function runStep(opts: StepOptions): Promise<StepResult> {
   }
 }
 
-async function step({ kv, api, budgetMs, forceRecent = false, historyDays = HISTORY_DAYS, now = new Date(), fetch: outside }: StepOptions, t0: number): Promise<StepResult> {
+async function step({ kv, api, budgetMs, forceRecent = false, historyDays = HISTORY_DAYS, now = new Date(), fetch: outside, wait }: StepOptions, t0: number): Promise<StepResult> {
   const calls0 = api.calls
   const time = () => budgetMs - (Date.now() - t0)
   const left = () => (api.calls - calls0 >= MAX_CALLS ? 0 : time())
@@ -380,7 +382,7 @@ async function step({ kv, api, budgetMs, forceRecent = false, historyDays = HIST
         const ms = Math.min(12_000, (api.deadline ?? Date.now() + 12_000) - Date.now() - 1_000)
         if (time() < 6_000 || ms < 4_000) break
         try {
-          const coast: StoredCoast = { v: COAST_LINES, at: now.toISOString(), text: await fetchCoast(cell, { fetch: outside, timeoutMs: ms }) }
+          const coast: StoredCoast = { v: COAST_LINES, at: now.toISOString(), text: await fetchCoast(cell, { fetch: outside, timeoutMs: ms, wait }) }
           await kv.set(`coast/${cell}`, coast)
           state.coast.cells.push(cell)
           state.coastRetryAt = undefined

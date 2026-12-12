@@ -170,22 +170,53 @@ test('a cell comes from the main map server, or the other one when it’s full o
   // a generic name, nothing about whose map it is
   assert.equal(s.asked[0].agent, 'map-data-script')
 
-  // full: 502, and the other one answers
+  // full: 502 every time it's asked, and the other one answers
+  const waited: number[] = []
+  const wait = async (ms: number) => void waited.push(ms)
   s = servers({ [MAIN]: () => new Response('# 502 Gateway Timeout', { status: 502 }), [OTHER]: json(COAST) })
-  assert.ok((await fetchCoast('43.0_-2.0', { fetch: s.f, timeoutMs: 5_000 })).startsWith('0.00001 0.00001 -2 43\n'))
+  assert.ok((await fetchCoast('43.0_-2.0', { fetch: s.f, timeoutMs: 12_000, wait })).startsWith('0.00001 0.00001 -2 43\n'))
   assert.deepEqual(
     s.asked.map((a) => new URL(a.url).host),
-    [MAIN, OTHER],
+    [MAIN, MAIN, MAIN, MAIN, OTHER],
   )
+  assert.deepEqual(waited, [1_000, 2_000, 4_000])
 
   // a broken server answers 200 with a page of HTML, and a query that ran out of time answers with a remark: neither counts
   s = servers({
     [MAIN]: () => new Response('<html><body>runtime error: open64: 2 No such file or directory</body></html>', { headers: { 'content-type': 'text/html' } }),
     [OTHER]: json({ elements: [], remark: 'runtime error: Query timed out in "query" at line 1 after 21 seconds.' }),
   })
-  await assert.rejects(fetchCoast('43.0_-2.0', { fetch: s.f, timeoutMs: 5_000 }), (e: Error) => {
+  await assert.rejects(fetchCoast('43.0_-2.0', { fetch: s.f, timeoutMs: 5_000, wait }), (e: Error) => {
     assert.match(e.message, /^The map service failed: /)
     assert.match(e.message, new RegExp(`${MAIN} answered without the data; ${OTHER} runtime error: Query timed out`))
     return true
   })
+})
+
+test('a full map server is asked again after a wait, longer each time, while there’s time for it and an answer', async () => {
+  const waited: number[] = []
+  const wait = async (ms: number) => void waited.push(ms)
+  // too many asks, then every worker busy, then it answers
+  let tries = 0
+  const busy = [429, 502]
+  let s = servers({ [MAIN]: () => (tries < busy.length ? new Response('busy', { status: busy[tries++] }) : json(COAST)()), [OTHER]: () => assert.fail('asked the other server') })
+  assert.equal((await fetchCoast('43.0_-2.0', { fetch: s.f, timeoutMs: 12_000, wait })).split('\n').length, 3)
+  assert.deepEqual(waited, [1_000, 2_000])
+  assert.equal(s.asked.length, 3)
+
+  // a broken one isn't asked again: the other one is
+  waited.length = 0
+  s = servers({ [MAIN]: () => new Response('nope', { status: 500 }), [OTHER]: json(COAST) })
+  await fetchCoast('43.0_-2.0', { fetch: s.f, timeoutMs: 12_000, wait })
+  assert.deepEqual(waited, [])
+  assert.deepEqual(
+    s.asked.map((a) => new URL(a.url).host),
+    [MAIN, OTHER],
+  )
+
+  // with no time for a wait and an answer after it, it goes straight on to the other one
+  s = servers({ [MAIN]: () => new Response('busy', { status: 503 }), [OTHER]: () => new Response('busy', { status: 504 }) })
+  await assert.rejects(fetchCoast('43.0_-2.0', { fetch: s.f, timeoutMs: 2_500, wait }), /overpass-api\.de answered 503; overpass\.private\.coffee answered 504/)
+  assert.deepEqual(waited, [])
+  assert.equal(s.asked.length, 2)
 })

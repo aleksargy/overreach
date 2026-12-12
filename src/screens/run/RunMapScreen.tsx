@@ -3,9 +3,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Navigate, useNavigate } from 'react-router'
 import { fetchCoast } from '../../data/api'
+import { useFog } from '../../data/fog'
 import { useWorld } from '../../data/world'
 import { cellBounds, cellBox, cellsIn, cellsOf } from '../../lib/coast'
-import { outlinesOf, runWorldOf, tilesIn, type Box, type WorldLine } from '../../lib/routes'
+import type { Streets } from '../../lib/fog'
+import { outlinesOf, runWorldOf, streetsOnWorld, tilesIn, toWorld, type Box, type WorldLine } from '../../lib/routes'
 
 /** the most zoomed in, px a world unit: about 3 m a pixel at Vienna's latitude, finer than an outline's 100 m steps */
 const MOST_IN = 2 ** 23
@@ -14,9 +16,34 @@ const DETAIL = 2 ** 13
 /** the 1:10m tiles, each loaded the first time it's in view; a tile of open sea has no file */
 const TILES = import.meta.glob<string>('../../data/countries-10m/*.txt', { query: '?raw', import: 'default' })
 /** from here in (zoom 10), OpenStreetMap's coastlines and borders where the server has them, round where the runs went */
-const STREETS = 2 ** 18
+const COAST_IN = 2 ** 18
 /** OpenStreetMap's lines for each cell got so far, kept while the app's open */
 const COAST = new Map<string, WorldLine[]>()
+/** Vienna's streets come in under the runs from here (zoom 12, about where the map opens on home's runs) … */
+const STREETS_FROM = 2 ** 20
+/** … and are all there from here (zoom 14) */
+const STREETS_IN = 2 ** 22
+/** how bright Vienna's streets get: fog of war's unlit ones are 0.055, and here they're what there is to go by */
+const STREETS_ALPHA = 0.12
+/** the streets are drawn in this many units a world unit, from where they're measured, so the numbers stay small */
+const LOCAL = 2 ** 20
+/** Vienna's streets as paths to draw, a square at a time, made the first time they're needed and kept */
+let paths: { net: Streets; origin: [number, number]; squares: { box: Box; path: Path2D }[] } | undefined
+const streetPaths = (net: Streets) => {
+  if (paths?.net === net) return paths
+  const origin = toWorld(net.at[0], net.at[1])
+  const squares = streetsOnWorld(net).map((t) => {
+    const path = new Path2D()
+    for (let s = 0; s + 1 < t.starts.length; s++)
+      for (let i = t.starts[s]; i < t.starts[s + 1]; i++) {
+        const [u, v] = [(t.xy[2 * i] - origin[0]) * LOCAL, (t.xy[2 * i + 1] - origin[1]) * LOCAL]
+        if (i === t.starts[s]) path.moveTo(u, v)
+        else path.lineTo(u, v)
+      }
+    return { box: t.box, path }
+  })
+  return (paths = { net, origin, squares })
+}
 /** a place smaller than this on screen (px) is a dot, so it can be found from far out */
 const DOT_PX = 14
 /** room round home's runs when the map opens (px) */
@@ -34,6 +61,7 @@ interface View {
  * somewhere else) show as dots until they're big enough to see. Runs are light on the dark, faint on their own and
  * brighter where they run over each other; countries are thin white lines, finer as you zoom in, and close in round where
  * the runs went they're OpenStreetMap's, on the streets. In sample data there's no server to ask, so it's 1:10m throughout.
+ * Zoomed in on Vienna, its streets (fog of war's) come in faintly under the runs.
  */
 export function RunMapScreen() {
   const w = useWorld()
@@ -41,6 +69,9 @@ export function RunMapScreen() {
   const world = useMemo(() => runWorldOf(w.activities), [w.activities])
   // the cells the server keeps OpenStreetMap's lines for, worked out from the runs as it does
   const cells = useMemo(() => new Set(w.mode === 'live' ? cellsOf(w.activities) : []), [w.mode, w.activities])
+  // Vienna's streets, once a run has gone along one (fog of war's, loaded with it)
+  const fog = useFog(w.activities)
+  const vienna = w.mode === 'live' ? fog?.streets : undefined
   // the outlines load with the map, not with the app
   const [outlines, setOutlines] = useState<WorldLine[]>()
   useEffect(() => {
@@ -104,7 +135,7 @@ export function RunMapScreen() {
 
     // OpenStreetMap's lines in a box: those of the cells in it that are in, and which cells they are; the ones not
     // asked for yet are sent for
-    const streets = (b: Box) => {
+    const coastIn = (b: Box) => {
       const out = { lines: [] as WorldLine[], cells: [] as Box[] }
       for (const key of cellsIn(b)) {
         if (!cells.has(key)) continue
@@ -182,10 +213,10 @@ export function RunMapScreen() {
         countries = finer([cx - hw, cy - hh, cx + hw, cy + hh]) ?? outlines
       }
       // and closer still, OpenStreetMap's in the cells it's in for, in place of the 1:10m's there
-      let osm: ReturnType<typeof streets> = { lines: [], cells: [] }
-      if (scale >= STREETS && cells.size) {
-        streets([cx - 2 * hw, cy - 2 * hh, cx + 2 * hw, cy + 2 * hh])
-        osm = streets([cx - hw, cy - hh, cx + hw, cy + hh])
+      let osm: ReturnType<typeof coastIn> = { lines: [], cells: [] }
+      if (scale >= COAST_IN && cells.size) {
+        coastIn([cx - 2 * hw, cy - 2 * hh, cx + 2 * hw, cy + 2 * hh])
+        osm = coastIn([cx - hw, cy - hh, cx + hw, cy + hh])
       }
       ctx.strokeStyle = `rgba(${fg},0.45)`
       ctx.lineWidth = 1
@@ -215,6 +246,19 @@ export function RunMapScreen() {
       }
       // OpenStreetMap's credit, while its lines are on the map
       if (drawn !== credited && credit.current) credit.current.hidden = !(credited = drawn)
+      // Vienna's streets, faint under the runs: none where the map opens on home, coming in as you zoom in, all there
+      // by zoom 14. Only the squares in view are drawn, so a pinch stays smooth
+      const k = vienna ? Math.min(1, Math.max(0, Math.log2(scale / STREETS_FROM) / Math.log2(STREETS_IN / STREETS_FROM))) : 0
+      const a = STREETS_ALPHA * k * k * (3 - 2 * k)
+      if (vienna && a >= 0.004) {
+        const { origin, squares } = streetPaths(vienna)
+        const s = scale / LOCAL
+        ctx.setTransform(dpr * s, 0, 0, dpr * s, dpr * ((origin[0] - cx) * scale + W / 2), dpr * ((origin[1] - cy) * scale + H / 2))
+        ctx.lineWidth = 1 / s
+        ctx.strokeStyle = `rgba(${fg},${a.toFixed(3)})`
+        for (const q of squares) if (seen(q.box)) ctx.stroke(q.path)
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      }
       // runs: light on the dark, each one faint, adding up where they run over each other
       ctx.globalCompositeOperation = 'lighter'
       ctx.lineCap = 'round'
@@ -339,7 +383,7 @@ export function RunMapScreen() {
       c.removeEventListener('pointercancel', up)
       c.removeEventListener('wheel', wheel)
     }
-  }, [world, outlines, cells])
+  }, [world, outlines, cells, vienna])
 
   const back = () => (window.history.length > 1 ? nav(-1) : nav('/run'))
   // nothing to draw: back to the Run tab

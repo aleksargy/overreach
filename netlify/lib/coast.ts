@@ -65,33 +65,52 @@ export function coastText(cell: string, answer: Answer): string {
   return [[Q, Q, w, s].join(' '), ...lines].join('\n') + '\n'
 }
 
+/** a full server is asked again after these waits (ms), while there's time: it asks to be, backing off each time */
+const BACKOFF = [1_000, 2_000, 4_000]
+/** what a server answers when it's full: too many asks, or every worker busy and the queue full */
+const FULL = new Set([429, 502, 503, 504])
+const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+
 /**
- * A cell's lines, from the first Overpass server that answers properly. The public servers are often full, and a
- * broken one can answer 200 with a page of HTML, so an answer only counts when it's the data asked for.
+ * A cell's lines, from the first Overpass server that answers properly. The public servers are often full, and say
+ * to ask again in a moment, so a full one is asked again a few times before the next is tried; a broken one can
+ * answer 200 with a page of HTML, so an answer only counts when it's the data asked for.
  */
-export async function fetchCoast(cell: string, opts: { fetch?: typeof fetch; timeoutMs: number }): Promise<string> {
+export async function fetchCoast(cell: string, opts: { fetch?: typeof fetch; timeoutMs: number; wait?: (ms: number) => Promise<void> }): Promise<string> {
   const f = opts.fetch ?? fetch
+  const wait = opts.wait ?? pause
   const until = Date.now() + opts.timeoutMs
   const failed: string[] = []
   for (const url of OVERPASS) {
-    const ms = until - Date.now()
-    if (ms < 1_000) break
-    try {
-      const res = await f(url, {
-        method: 'POST',
-        // a generic name: nothing about whose map this is
-        headers: { 'user-agent': 'map-data-script' },
-        body: new URLSearchParams({ data: coastQuery(cell) }),
-        signal: AbortSignal.timeout(ms),
-      })
-      if (!res.ok) throw new Error(`answered ${res.status}`)
-      const answer = (await res.json().catch(() => null)) as Answer | null
-      if (!answer || !Array.isArray(answer.elements)) throw new Error('answered without the data')
-      // a query that ran out of time or memory still answers 200, with what it had and a remark saying so
-      if (answer.remark && /error/i.test(answer.remark)) throw new Error(answer.remark)
-      return coastText(cell, answer)
-    } catch (e) {
-      failed.push(`${new URL(url).host} ${e instanceof Error ? e.message : String(e)}`)
+    for (let tries = 0; ; tries++) {
+      const ms = until - Date.now()
+      if (ms < 1_000) break
+      try {
+        const res = await f(url, {
+          method: 'POST',
+          // a generic name: nothing about whose map this is
+          headers: { 'user-agent': 'map-data-script' },
+          body: new URLSearchParams({ data: coastQuery(cell) }),
+          signal: AbortSignal.timeout(ms),
+        })
+        if (!res.ok) {
+          // full: ask again after a wait, if there's time for the wait and an answer after it
+          const backoff = BACKOFF[tries]
+          if (FULL.has(res.status) && backoff !== undefined && until - Date.now() >= backoff + 2_000) {
+            await wait(backoff)
+            continue
+          }
+          throw new Error(`answered ${res.status}`)
+        }
+        const answer = (await res.json().catch(() => null)) as Answer | null
+        if (!answer || !Array.isArray(answer.elements)) throw new Error('answered without the data')
+        // a query that ran out of time or memory still answers 200, with what it had and a remark saying so
+        if (answer.remark && /error/i.test(answer.remark)) throw new Error(answer.remark)
+        return coastText(cell, answer)
+      } catch (e) {
+        failed.push(`${new URL(url).host} ${e instanceof Error ? e.message : String(e)}`)
+        break
+      }
     }
   }
   throw new Error(`The map service failed: ${failed.join('; ') || 'no time left'}`)

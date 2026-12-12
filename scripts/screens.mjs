@@ -6,7 +6,8 @@
 //   npm run screens -- settings run      just those screens
 //   npm run screens -- --live            one mode (or --sample, --blank)
 //   npm run screens -- --race            with "Training for a race" on: a marathon two weeks out, goal 3:30
-//   npm run screens -- --vienna          live, with forty made-up runs from Praterstern in the data (tests/vienna-runs.json), so fog of war shows
+//   npm run screens -- --vienna          live, with forty made-up runs from Praterstern in the data (tests/vienna-runs.json), so fog of war shows,
+//                                        and Vienna's streets under the runs on the run map (run-map-vienna, and run-map-streets nearer still)
 //   npm run screens -- --coast           live, with the fake's runs along a made-up seafront and the map service's coast for it, so the
 //                                        run map's coastline close in shows (run-map, and run-map-close nearer still)
 //   npm run screens -- --bar             the first screenful only, with the tab bar left in
@@ -189,6 +190,27 @@ const SCREENS = [
           await page.waitForTimeout(300)
         }
         await page.waitForTimeout(1500)
+      },
+    },
+  ],
+  // with --vienna, the made-up runs from Praterstern on the map, about as close as it opens on home's runs, and then in
+  // on them, where Vienna's streets have come in under the runs
+  ['run-map-vienna', { from: '/run', sheet: (page) => vienna && awayOnMap(page, 3400) }],
+  [
+    'run-map-streets',
+    {
+      from: '/run',
+      async sheet(page) {
+        if (!vienna || !(await awayOnMap(page, 3400))) return false
+        // two zooms in, round the middle of them
+        await page
+          .locator('canvas')
+          .first()
+          .evaluate((c) => {
+            const r = c.getBoundingClientRect()
+            c.dispatchEvent(new WheelEvent('wheel', { deltaY: -630, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true }))
+          })
+        await page.waitForTimeout(900)
       },
     },
   ],
@@ -743,8 +765,11 @@ async function openWorkout(page) {
   await page.waitForTimeout(400)
 }
 
-/** Every run on the map, then out to about Europe and in on the place furthest from home, dragged into the middle. */
-async function awayOnMap(page) {
+/**
+ * Every run on the map, then out to about Europe and in on the place furthest from home, dragged into the middle.
+ * Further out (`out`) finds a place further away: Vienna's made-up runs are a day's drive from the fake's London.
+ */
+async function awayOnMap(page, out = 2700) {
   const map = page.locator('a[href="/run/map"]').first()
   if (!(await map.count())) return false
   await map.click()
@@ -762,7 +787,7 @@ async function awayOnMap(page) {
   // out to about Europe, as run-map-out goes, then in on the place furthest from home: the dot furthest from the middle, found
   // again after each step in, since a pixel off from that far out is a street off by the end. Runs are the bluish
   // pixels, so the grey country lines aren't taken for them
-  await wheel(2700)
+  await wheel(out)
   await page.waitForTimeout(500)
   const runs = (far) =>
     canvas.evaluate((c, far) => {

@@ -19,11 +19,14 @@ globalThis.fetch = (async (input: string | URL | Request) => {
   throw new Error(`A test went to the network: ${String(input instanceof Request ? input.url : input)}`)
 }) as typeof fetch
 
+/** a full map server is asked again after a wait: here, straight away */
+const instant = async () => undefined
+
 async function syncToEnd(kv: ReturnType<typeof memoryKV>, fake: ReturnType<typeof fakeGarmin>, maxSteps = 40) {
   const api = garmin('test-key', kv, { fetch: fake.fetch })
   const steps: StepResult[] = []
   for (let i = 0; i < maxSteps; i++) {
-    const r = await runStep({ kv, api, fetch: fake.fetch, budgetMs: 25_000, now: fake.now, forceRecent: i === 0 })
+    const r = await runStep({ kv, api, fetch: fake.fetch, wait: instant, budgetMs: 25_000, now: fake.now, forceRecent: i === 0 })
     steps.push(r)
     if (r.done || r.paused) break
   }
@@ -488,8 +491,8 @@ test('a map service that fails never holds the sync up, and is left alone for ha
   assert.equal(state.warnings?.map, 'The map service failed: overpass-api.de answered 504; overpass.private.coffee answered 504')
   assert.deepEqual(state.coast?.cells, [])
   assert.equal(state.coastRetryAt, new Date(fake.now.getTime() + 30 * 60_000).toISOString())
-  // each server was asked once, and not again in every step after
-  assert.equal(fake.calls['/api/interpreter'], 2)
+  // each server was asked four times (it said it was full, so three more after a wait), and not again in every step after
+  assert.equal(fake.calls['/api/interpreter'], 8)
   // half an hour on it's asked again, and this time it answers
   const working = fakeGarmin({ years: 0.1, seaside: true })
   const api = garmin('test-key', kv, { fetch: fake.fetch })

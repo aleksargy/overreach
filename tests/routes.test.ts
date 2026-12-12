@@ -4,7 +4,7 @@ import type { Activity } from '../src/data/types'
 import { KY, kxAt } from '../src/lib/ghost'
 import { readFileSync } from 'node:fs'
 import { existsSync, readdirSync } from 'node:fs'
-import { fromWorld, outlinesOf, runMapOf, runWorldOf, TILE, tilesIn, toWorld } from '../src/lib/routes'
+import { fromWorld, outlinesOf, runMapOf, runWorldOf, streetsOnWorld, TILE, tilesIn, toWorld } from '../src/lib/routes'
 
 let n = 0
 /** a run measured from `at`, its outline starting `from` (metres east and north of `at`) and heading east */
@@ -155,4 +155,22 @@ test('closer in, the countries come from 1:10m tiles, and the coast is nearer wh
   const coarse = outlinesOf(readFileSync(new URL('../src/data/countries.txt', import.meta.url), 'utf8'))
   assert.ok(near(coarse, 38.7065, -9.1446) > 1000)
   assert.ok(near(tile('30_-10'), 38.7065, -9.1446) < 100)
+})
+
+test('Vienna’s streets go on the world map where a run along them does, in squares of 2 km', () => {
+  const at: [number, number] = [48.22, 16.38]
+  // a stretch from where they're measured to 1 km east, and one 5 km north-east of it
+  const net = { at, xy: Float32Array.from([0, 0, 1000, 0, 5000, 5000, 5100, 5000]), starts: Int32Array.from([0, 2, 4]) }
+  const squares = streetsOnWorld(net)
+  assert.equal(squares.length, 2)
+  const [first, second] = squares
+  assert.deepEqual([...first.starts], [0, 2])
+  assert.deepEqual([first.xy[0], first.xy[1]], toWorld(at[0], at[1]))
+  // a run measured from the same place, along the same stretch, lands on the same points
+  const along = runWorldOf([{ id: 'r', sport: 'run', start: '2026-11-20T08:00:00Z', distanceM: 1000, run: { at, route: [0, 0, 1000, 0] } } as unknown as Activity])!
+  assert.deepEqual([...first.xy], [...along.runs[0].xy])
+  assert.deepEqual([first.xy[2], first.xy[3]], toWorld(at[0], at[1] + 1000 / kxAt(at[0])))
+  // each square's box holds its points
+  for (const q of squares) for (let i = 0; i + 1 < q.xy.length; i += 2) assert.ok(q.xy[i] >= q.box[0] && q.xy[i] <= q.box[2] && q.xy[i + 1] >= q.box[1] && q.xy[i + 1] <= q.box[3])
+  assert.ok(second.box[0] > first.box[2] && second.box[3] < first.box[1])
 })
