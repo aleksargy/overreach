@@ -24,6 +24,7 @@ import {
   musclesOf,
   nextRoutine,
   openRun,
+  perWeekOf,
   planFor,
   pyramidStep,
   sessionsByWeek,
@@ -216,9 +217,9 @@ test('a lift done twice in a week moves on from the better session, and backing 
 test('a programme: Next up only from its workouts, its weeks Monday to Sunday, and its sessions this week', () => {
   const r = (id: string, name: string): Routine => ({ id, name, focus: '', items: [{ exerciseId: bench.id, sets: 3 }] })
   const routines = [r('a', 'Upper A'), r('b', 'Lower'), r('fa', 'Full body A'), r('fb', 'Full body B')]
-  const split: Programme = { id: 'p0', name: 'Upper/lower', routineIds: ['a', 'b'], perWeek: 4, runs: [{ start: '2026-08-03', end: '2026-10-19' }] }
+  const split: Programme = { id: 'p0', name: 'Upper/lower', routineIds: ['a', 'b'], runs: [{ start: '2026-08-03', end: '2026-10-19' }] }
   // started Monday 19 October, so Sunday 1 November ends its second week
-  const full: Programme = { id: 'p1', name: 'Full body', routineIds: ['fa', 'fb'], perWeek: 3, weeks: 10, runs: [{ start: '2026-10-19' }] }
+  const full: Programme = { id: 'p1', name: 'Full body', routineIds: ['fa', 'fb'], weeks: 10, runs: [{ start: '2026-10-19' }] }
   assert.equal(currentProgramme([split, full])?.id, 'p1')
   assert.equal(openRun(split), undefined)
   const sunday = new Date(2026, 10, 1, 12)
@@ -233,6 +234,26 @@ test('a programme: Next up only from its workouts, its weeks Monday to Sunday, a
   assert.deepEqual(sessionsByWeek(full, full.runs[0], routines, [...done, session(bench, 17, three(60, 8), 'Upper A', 'a')], sunday), [1, 1])
   // a programme whose workouts are all empty leaves Next up to the rest
   assert.equal(nextRoutine([...routines.slice(0, 2), { ...routines[2], items: [] }, { ...routines[3], items: [] }], done, full)?.id, 'a')
+})
+
+test('a programme’s sessions a week aren’t set: they’re what its whole weeks have been', () => {
+  const r = (id: string, items = 1): Routine => ({ id, name: id, focus: '', items: Array.from({ length: items }, () => ({ exerciseId: bench.id, sets: 3 })) })
+  const routines = [r('A'), r('B'), r('C'), r('D', 0)]
+  // started Monday 5 October; Sunday 1 November is the last day of its fourth week, which isn't over yet
+  const p: Programme = { id: 'p', name: 'P', routineIds: ['A', 'B', 'C', 'D'], weeks: 10, runs: [{ start: '2026-10-05' }] }
+  const sunday = new Date(2026, 10, 1, 12)
+  const on = (...days: number[]) => days.map((d) => session(bench, 32 - d, three(60, 8), 'A', 'A'))
+  // no whole week yet: each workout with something in it, once a week
+  assert.equal(perWeekOf(p, routines, on(6, 8), new Date(2026, 9, 9, 12)), 3)
+  // weeks of 2, 4 and 4, and this week's one so far not counted: the middle of them
+  assert.equal(perWeekOf(p, routines, on(6, 8, 12, 13, 15, 17, 19, 20, 22, 24, 27), sunday), 4)
+  // a week with nothing in it is a week off, not the plan: 2, then none, then 3
+  assert.equal(perWeekOf(p, routines, on(6, 8, 20, 22, 24), sunday), 3)
+  // a run started on a Thursday hasn't had its first week whole: the one after says 3, not 2
+  assert.equal(perWeekOf({ ...p, runs: [{ start: '2026-10-08' }] }, routines, on(10, 12, 14, 16), sunday), 3)
+  // no whole week in this run yet: the run before it says
+  const again: Programme = { ...p, runs: [{ start: '2026-10-05', end: '2026-10-25' }, { start: '2026-10-26' }] }
+  assert.equal(perWeekOf(again, routines, on(6, 8, 13, 15, 20, 22, 27, 29, 30, 31), sunday), 2)
 })
 
 test('under the range twice running at the same weight takes a tenth off', () => {
@@ -753,8 +774,8 @@ test('a programme’s week by muscle: a set for the main one, half for each that
   const r = (id: string, ...items: [string, number][]): Routine => ({ id, name: id, focus: '', items: items.map(([exerciseId, sets]) => ({ exerciseId, sets })) })
   // bench also works triceps and shoulders, chin-ups biceps, squats glutes
   const routines = [r('a', ['bench-press', 3], ['chin-up', 3]), r('b', ['back-squat', 4], ['barbell-curl', 2]), r('empty')]
-  const p: Programme = { id: 'p', name: 'P', routineIds: ['a', 'b', 'empty', 'gone'], perWeek: 2, weeks: 10, runs: [] }
-  const week = musclesOf(p, routines, byId)
+  const p: Programme = { id: 'p', name: 'P', routineIds: ['a', 'b', 'empty', 'gone'], weeks: 10, runs: [] }
+  const week = musclesOf(p, routines, byId, 2)
   // two workouts with something in them, twice a week: each once
   assert.equal(week.total, 12)
   assert.deepEqual(
@@ -770,9 +791,9 @@ test('a programme’s week by muscle: a set for the main one, half for each that
     ],
   )
   // four times a week they each come round twice
-  assert.equal(musclesOf({ ...p, perWeek: 4 }, routines, byId).total, 24)
-  assert.equal(musclesOf({ ...p, perWeek: 3 }, routines, byId).list[0].sets, 6)
-  assert.deepEqual(musclesOf({ ...p, routineIds: ['empty'] }, routines, byId), { list: [], total: 0 })
+  assert.equal(musclesOf(p, routines, byId, 4).total, 24)
+  assert.equal(musclesOf(p, routines, byId, 3).list[0].sets, 6)
+  assert.deepEqual(musclesOf({ ...p, routineIds: ['empty'] }, routines, byId, 2), { list: [], total: 0 })
 })
 
 test('a lift done with something else keeps a history for each: dumbbells then a cable aren’t one lift going backwards', () => {

@@ -194,7 +194,7 @@ const SCREENS = [
     },
   ],
   // lifting, in the order you'd meet it: make a workout (the picker open on its second exercise), look at it,
-  // edit it, log it, finish it, and then what that leaves behind. Live mode starts with no workouts at all.
+  // change it, log it, finish it, and then what that leaves behind. Live mode starts with no workouts at all.
   [
     'lift-new',
     {
@@ -218,44 +218,55 @@ const SCREENS = [
       },
     },
   ],
+  // the workout up next, from the pencil on the Lift tab: changed where it's shown
   ['lift-workout', { from: '/lift', link: 'a[href^="/lift/workout/"]' }],
-  // the workout made above, its two exercises linked as a superset
+  // the workout made above, from its chip and the pencil, its two exercises linked as a superset
   [
     'lift-edit',
     {
       from: '/lift',
       async sheet(page) {
-        const upper = page.locator('a[href^="/lift/workout/"]:has-text("Upper A")').first()
-        // taken on its own, it makes the workout first
-        if (!(await upper.count())) {
-          await makeWorkout(page)
-          await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click()
-          await page.goto(`${base}/lift`)
-          await page.waitForTimeout(700)
-        }
-        await upper.click()
-        await page.waitForTimeout(600)
-        await page.getByRole('button', { name: 'Edit workout' }).click()
-        await page.waitForTimeout(300)
+        await openUpperA(page)
         const link = page.getByRole('button', { name: 'Superset Bench Press with the next exercise' })
-        if ((await link.getAttribute('aria-pressed')) !== 'true') await link.click()
+        if (await link.count()) await link.click()
         await blur(page)
       },
     },
   ],
-  // a lift's sheet, from its page: nothing about its range or the shape of its sets, which come from its sessions
+  // a lift's page is where a lift is changed: its name and notes, what it's done with, its step, and what it works (open)
   [
-    'exercise-edit',
+    'lift-setup',
     {
       from: '/lift/exercise/bench-press',
       async sheet(page) {
-        await page.getByRole('button', { name: 'Edit exercise' }).click()
-        await page.waitForTimeout(500)
+        await page.getByRole('button', { name: 'Works' }).click()
+        await page.waitForTimeout(400)
+        await page
+          .getByText('Done with', { exact: true })
+          .first()
+          .evaluate((el) => el.scrollIntoView({ block: 'center' }))
+        await page.waitForTimeout(300)
       },
     },
   ],
   // the logger a few sets in
   ['lift-log', { from: '/lift', sheet: openWorkout }],
+  // a lift's page over the logger, from its name: Back is the workout
+  [
+    'lift-log-lift',
+    {
+      from: '/lift',
+      async sheet(page) {
+        await openWorkout(page)
+        await page.locator('[aria-label="Workout in progress"] h3 button').first().click()
+        await page.waitForTimeout(700)
+      },
+      async after(page) {
+        await page.getByRole('button', { name: 'Back to your workout' }).click()
+        await page.waitForTimeout(500)
+      },
+    },
+  ],
   // a drop set after the last bench set, ticked
   [
     'lift-log-drop',
@@ -285,12 +296,15 @@ const SCREENS = [
       },
     },
   ],
+  // Finish, with a set added to the first lift today, so it offers to keep that in the workout
   [
     'lift-finish',
     {
       from: '/lift',
       async sheet(page) {
         await openWorkout(page)
+        await page.getByRole('button', { name: 'Set', exact: true }).first().click()
+        await page.waitForTimeout(200)
         await page.getByRole('button', { name: 'Finish', exact: true }).click()
         await page.waitForTimeout(500)
       },
@@ -315,7 +329,7 @@ const SCREENS = [
     {
       from: '/lift/workout/calisthenics',
       async sheet(page) {
-        const start = page.getByRole('button', { name: 'Start', exact: true })
+        const start = page.getByRole('button', { name: 'Start workout', exact: true })
         // only the sample lifter does them in turns
         if (!(await start.count())) return false
         await start.click()
@@ -339,117 +353,82 @@ const SCREENS = [
   ['lift-exercise', { from: '/lift', link: 'a[href^="/lift/exercise/"]' }],
   ['lift-session', { from: '/lift', link: 'a[href^="/lift/history/"]' }],
   ['lift-history', '/lift/history'],
-  // programmes: the list, the one you're on, editing it, adding workouts to it, and a new one being named
-  ['lift-programmes', '/lift/programmes'],
-  ['lift-programme', { from: '/lift/programmes', link: 'a[href^="/lift/programme/"]' }],
+  // programmes, each changed on its own page: the one you're on, with goals added there, a new one being filled in,
+  // and one made and started
+  ['lift-programme', { from: '/lift', link: 'a[href^="/lift/programme/"]' }],
   [
-    'lift-programme-edit',
+    'lift-programme-goals',
     {
-      from: '/lift/programmes',
+      from: '/lift',
+      full: true,
       async sheet(page) {
-        const first = page.locator('a[href^="/lift/programme/"]').first()
-        if (!(await first.count())) return false
-        await first.click()
+        const tile = page.locator('a[href^="/lift/programme/"]').first()
+        if (!(await tile.count())) return false
+        await tile.click()
         await page.waitForTimeout(600)
-        await page.getByRole('button', { name: 'Edit programme' }).click()
+        const add = page.getByRole('button', { name: 'Add a goal' })
+        if (!(await add.count())) return false
+        // the goals it suggests from the first two lifts, a step heavier on the first
+        for (let i = 0; i < 2; i++) {
+          if (!(await add.count())) break
+          if ((await add.getAttribute('aria-expanded')) !== 'true') await add.click()
+          await page.waitForTimeout(200)
+          const chip = page
+            .locator('section.tile', { has: page.getByRole('heading', { name: /^Goals/ }) })
+            .locator('button.chip')
+            .first()
+          if (!(await chip.count())) break
+          await chip.click()
+          await page.waitForTimeout(250)
+        }
+        const heavier = page.getByRole('button', { name: /goal a step heavier$/ }).first()
+        if (await heavier.count()) await heavier.click()
+        await page.waitForTimeout(300)
+      },
+    },
+  ],
+  // a new programme, named, with Add workout open on your workouts
+  [
+    'lift-programme-new',
+    {
+      from: '/lift',
+      async sheet(page) {
+        if (!(await newProgramme(page))) return false
+        await page.keyboard.type('Full body')
+        await blur(page)
+        await page.getByRole('button', { name: 'Add workout' }).click()
         await page.waitForTimeout(400)
       },
     },
   ],
-  // goals for the programme you're on: the sheet as first suggested, then the page once they're saved
-  [
-    'lift-goals',
-    {
-      from: '/lift/programmes',
-      async sheet(page) {
-        const first = page.locator('a[href^="/lift/programme/"]').first()
-        if (!(await first.count())) return false
-        await first.click()
-        await page.waitForTimeout(600)
-        const set = page.getByRole('button', { name: 'Set goals' })
-        await ((await set.count()) ? set : page.getByRole('button', { name: 'Edit', exact: true })).click()
-        await page.waitForTimeout(500)
-      },
-    },
-  ],
-  [
-    'lift-programme-goals',
-    {
-      from: '/lift/programmes',
-      async sheet(page) {
-        const first = page.locator('a[href^="/lift/programme/"]').first()
-        if (!(await first.count())) return false
-        await first.click()
-        await page.waitForTimeout(600)
-        const set = page.getByRole('button', { name: 'Set goals' })
-        if (await set.count()) {
-          await set.click()
-          await page.waitForTimeout(500)
-          await page.getByRole('button', { name: 'Save goals' }).click()
-          await page.waitForTimeout(500)
-        }
-      },
-    },
-  ],
-  [
-    'lift-programme-add',
-    {
-      from: '/lift/programmes',
-      async sheet(page) {
-        await page.getByRole('button', { name: 'New programme' }).first().click()
-        await page.waitForTimeout(500)
-        await page.keyboard.type('Full body')
-        await blur(page)
-        await page.getByRole('button', { name: 'Add workouts' }).click()
-        await page.waitForTimeout(500)
-      },
-    },
-  ],
-  // a programme of two of your workouts made and started: the Lift tab it leads back to (stopped again afterwards,
-  // so the shots after it see the programme they would have)
+  // a programme of two of your workouts made and started: the Lift tab it leads back to (stopped again afterwards)
   [
     'lift-programme-started',
     {
-      from: '/lift/programmes',
+      from: '/lift',
       async sheet(page) {
-        await page.getByRole('button', { name: 'New programme' }).first().click()
-        await page.waitForTimeout(500)
+        if (!(await newProgramme(page))) return false
         await page.keyboard.type('Full body')
         await blur(page)
-        await page.getByRole('button', { name: 'Add workouts' }).click()
-        await page.waitForTimeout(500)
-        // the workouts listed in the sheet, under New workout
-        const rows = page.getByRole('dialog').locator('button.border-b')
-        if (!(await rows.count())) return false
-        for (let i = 0; i < Math.min(2, await rows.count()); i++) await rows.nth(i).click()
-        await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click()
-        await page.waitForTimeout(600)
-        // the editor's Done, at the top (the sheet's may still be on its way out)
-        await page.getByRole('button', { name: 'Done' }).first().click()
-        await page.waitForTimeout(300)
+        await page.getByRole('button', { name: 'Add workout' }).click()
+        await page.waitForTimeout(400)
+        // two of your workouts from the chips under it, not the dashed New workout
+        const chips = page.locator('section.tile', { has: page.getByRole('heading', { name: 'Workouts', exact: true }) }).locator('button.chip:not(.border-dashed)')
+        if (!(await chips.count())) return false
+        for (let i = 0; i < 2 && (await chips.count()); i++) {
+          await chips.first().click()
+          await page.waitForTimeout(250)
+        }
         await page.getByRole('button', { name: 'Start programme' }).click()
         await page.waitForTimeout(900)
       },
       async after(page) {
-        await page.goto(`${base}/lift/programmes`)
+        await page.goto(`${base}/lift`)
         await page.waitForTimeout(700)
         await page.locator('a[href^="/lift/programme/"]').first().click()
         await page.waitForTimeout(600)
         await page.getByRole('button', { name: 'Stop programme' }).click()
         await page.getByRole('button', { name: 'Tap again to stop it' }).click()
-        await page.waitForTimeout(300)
-      },
-    },
-  ],
-  [
-    'lift-programme-new',
-    {
-      from: '/lift/programmes',
-      async sheet(page) {
-        await page.getByRole('button', { name: 'New programme' }).first().click()
-        await page.waitForTimeout(500)
-        await page.keyboard.type('Full body')
-        await blur(page)
         await page.waitForTimeout(300)
       },
     },
@@ -568,15 +547,29 @@ async function blur(page) {
   await page.waitForTimeout(300)
 }
 
-/** A workout of your own, made the way you would: named, with two exercises. Leaves you on its editor. */
+/** A workout of your own, made the way you would: named, with two exercises. Leaves you on its page, the picker open. */
 async function makeWorkout(page) {
   await page.goto(`${base}/lift`)
   await page.waitForTimeout(700)
-  await page.getByRole('button', { name: 'New workout' }).first().click()
-  await page.waitForTimeout(500)
+  // the first is made from the empty Lift tab, the next from the dashed chip, and on a programme from its page
+  const first = page.getByRole('button', { name: 'New workout', exact: true })
+  const chip = page.getByRole('button', { name: 'New', exact: true })
+  if (await first.count()) await first.click()
+  else if (await chip.count()) await chip.click()
+  else {
+    await page.locator('a[href^="/lift/programme/"]').first().click()
+    await page.waitForTimeout(600)
+    await page.getByRole('button', { name: 'Add workout' }).click()
+    await page.waitForTimeout(300)
+    // with workouts of yours to add, it offers them and a new one; with none, it's a new one straight away
+    const fresh = page.getByRole('button', { name: 'New workout', exact: true })
+    if (await fresh.count()) await fresh.click()
+  }
+  await page.waitForTimeout(600)
+  // the stand-in name is picked as the page opens, so typing replaces it
   await page.keyboard.type('Upper A')
   // the picker stays open while a workout is being built, so both go in at one sitting
-  await page.getByRole('button', { name: 'Add exercises' }).click()
+  await page.getByRole('button', { name: 'Add exercise' }).click()
   await page.waitForTimeout(450)
   for (const name of ['Bench Press', 'Barbell Row']) {
     await page.getByPlaceholder('Search').fill(name)
@@ -587,6 +580,40 @@ async function makeWorkout(page) {
       .click()
     await page.waitForTimeout(250)
   }
+}
+
+/** The workout makeWorkout makes, open on its page: its chip on the Lift tab and the pencil, or made there and then. */
+async function openUpperA(page) {
+  await page.goto(`${base}/lift`)
+  await page.waitForTimeout(700)
+  const chip = page.getByRole('button', { name: 'Upper A', exact: true })
+  if (!(await chip.count())) {
+    await makeWorkout(page)
+    await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click()
+    await page.waitForTimeout(500)
+    return
+  }
+  await chip.first().click()
+  await page.waitForTimeout(300)
+  await page.getByRole('link', { name: 'Change Upper A' }).click()
+  await page.waitForTimeout(600)
+}
+
+/** A new programme, open on its page with its stand-in name picked: from Programmes on the Lift tab, or from Other programmes on the one you're on. */
+async function newProgramme(page) {
+  await page.goto(`${base}/lift`)
+  await page.waitForTimeout(700)
+  const add = page.getByRole('button', { name: 'New programme' })
+  if (!(await add.count())) {
+    const on = page.locator('a[href^="/lift/programme/"]').first()
+    // no workouts yet, so no programmes either
+    if (!(await on.count())) return false
+    await on.click()
+    await page.waitForTimeout(600)
+  }
+  await add.click()
+  await page.waitForTimeout(600)
+  return true
 }
 
 /** Into the logger: back to the workout that's running, or the next one started with its first two sets ticked. */
@@ -759,7 +786,8 @@ try {
         }
         await page.waitForTimeout(400)
         const file = join(dirOf(mode), `${name}.png`)
-        await page.screenshot({ path: file })
+        // a page changed in place is shot whole; a sheet or the logger is what's on the screen
+        await page.screenshot({ path: file, fullPage: !!where.full && !bar })
         console.log(file)
         // anything to finish once the shot's taken, like saving a sheet
         await where.after?.(page)

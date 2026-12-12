@@ -330,16 +330,15 @@ export interface LiftGoal {
 }
 
 /**
- * A programme: some of your workouts, run so many times a week, for a number of weeks or with no end. Next up only
- * comes from the one you're on; your other workouts stay saved. A workout can be in more than one.
+ * A programme: some of your workouts, for a number of weeks or with no end. Next up only comes from the one you're
+ * on; your other workouts stay saved. A workout can be in more than one. How often a week it comes round isn't saved:
+ * it's learned from your weeks of it (`perWeekOf`); copies saved before 12 Dec 2026 still carry a `perWeek` nothing reads.
  */
 export interface Programme {
   id: string
   name: string
   /** its workouts, in the order they come round */
   routineIds: string[]
-  /** sessions a week */
-  perWeek: number
   /** how many weeks it runs; none for no end */
   weeks?: number
   /** each time you've run it, oldest first */

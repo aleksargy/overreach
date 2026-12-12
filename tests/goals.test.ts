@@ -89,7 +89,7 @@ test('how a goal is going: your best set since it was set, done once you lift it
 test('goals go on a programme’s lifts with weight on them; each workout’s first is suggested; they’re aimed at its last day', () => {
   const r = (id: string, items: string[]): Routine => ({ id, name: id, focus: '', items: items.map((exerciseId) => ({ exerciseId, sets: 3 })) })
   const routines = [r('a', ['plank', 'back-squat', 'leg-curl']), r('b', ['bench-press', 'back-squat', 'pull-up'])]
-  const p: Programme = { id: 'p', name: 'Full body', routineIds: ['a', 'b'], perWeek: 3, weeks: 10, runs: [{ start: '2026-11-18' }] }
+  const p: Programme = { id: 'p', name: 'Full body', routineIds: ['a', 'b'], weeks: 10, runs: [{ start: '2026-11-18' }] }
   assert.deepEqual(
     liftsOf(p, routines, byId).map((e) => e.id),
     ['back-squat', 'leg-curl', 'bench-press', 'pull-up'],

@@ -23,7 +23,7 @@ import { ExerciseScreen } from './screens/lift/ExerciseScreen'
 import { ExerciseSheet, PickExerciseSheet } from './screens/lift/ExerciseSheets'
 import { ExercisesScreen, LiftHistoryScreen, LiftScreen } from './screens/lift/LiftScreen'
 import { RoutineScreen } from './screens/lift/RoutineScreen'
-import { GoalsSheet, PickRoutineSheet, ProgrammeScreen, ProgrammesScreen } from './screens/lift/ProgrammeScreen'
+import { ProgrammeScreen } from './screens/lift/ProgrammeScreen'
 import { MiniWorkoutBar, WorkoutOverlay } from './screens/lift/WorkoutOverlay'
 import { WorkoutScreen } from './screens/lift/WorkoutScreen'
 import { HelpScreen } from './screens/settings/HelpScreen'
@@ -47,7 +47,6 @@ const routes: RouteObject[] = [
       { path: '/match/:id', element: <MatchReportScreen /> },
       { path: '/lift', element: <LiftScreen /> },
       { path: '/lift/workout/:id', element: <RoutineScreen /> },
-      { path: '/lift/programmes', element: <ProgrammesScreen /> },
       { path: '/lift/programme/:id', element: <ProgrammeScreen /> },
       { path: '/lift/exercises', element: <ExercisesScreen /> },
       { path: '/lift/exercise/:id', element: <ExerciseScreen /> },
@@ -115,8 +114,6 @@ function Shell() {
       <LogBodySheet />
       <ExerciseSheet />
       <PickExerciseSheet />
-      <PickRoutineSheet />
-      <GoalsSheet />
       <WorkoutOverlay />
       <RatingReveal />
       <Toast />
@@ -147,13 +144,24 @@ function Toast() {
           <motion.div
             key={toast.id}
             role="status"
-            className="rounded-full bg-fg px-4 py-2.5 text-[14px] font-bold text-ink-0"
+            className={`flex items-center gap-3 rounded-full bg-fg pl-4 text-[14px] font-bold text-ink-0 ${toast.undo ? 'py-1.5 pr-1.5' : 'py-2.5 pr-4'}`}
             initial={{ opacity: 0, y: -12, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -8 }}
             transition={{ type: 'spring', stiffness: 500, damping: 34 }}
           >
             {toast.text}
+            {toast.undo && (
+              <button
+                onClick={() => {
+                  toast.undo?.()
+                  useUi.setState({ toast: null })
+                }}
+                className="press pointer-events-auto h-8 rounded-full bg-ink-0 px-3.5 text-[13.5px] font-bold text-fg"
+              >
+                Undo
+              </button>
+            )}
           </motion.div>
         )}
       </AnimatePresence>

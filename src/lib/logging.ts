@@ -2,8 +2,9 @@
 // what ticking it writes down, which exercises share a card, and how lifts on one belt are laid out a round at a
 // time. The screen (WorkoutOverlay) draws what comes out of here.
 
-import type { Exercise, SetEntry, WorkoutExercise } from '../data/types'
+import type { Exercise, RoutineItem, SetEntry, WorkoutExercise } from '../data/types'
 import {
+  baseId,
   bestSets,
   countAt,
   dropFor,
@@ -288,4 +289,119 @@ export function splitCard<T extends { superset?: string }>(list: T[], first: num
   // from the last link back, so each split leaves the ones above it joined until their turn
   for (let i = first + n - 2; i >= first && first >= 0; i--) if (out[i].superset && out[i].superset === out[i + 1]?.superset) out = toggleSuperset(out, i, newKey)
   return out
+}
+
+/**
+ * A workout as the session in progress leaves it: the exercises still in the logger (taking one out is a change, not
+ * doing it today isn't), in its order, each with the sets it has that count (done or not, not warm-ups or drop sets)
+ * and its superset. What finishing writes back to the workout it came from, if you keep the changes.
+ */
+export function keptItems(exercises: WorkoutExercise[]): RoutineItem[] {
+  return tidySupersets(
+    exercises.flatMap((we) => {
+      const sets = mainSets(we.sets).length
+      return sets ? [{ exerciseId: baseId(we.exerciseId), sets, ...(we.superset ? { superset: we.superset } : {}) }] : []
+    }),
+  )
+}
+
+/** A change today's session makes to the workout it came from, on one exercise. */
+export interface Change {
+  exerciseId: string
+  /** in today and not in the workout, with this many sets */
+  added?: number
+  /** in the workout and taken out today */
+  removed?: true
+  /** its sets, the workout's and today's */
+  sets?: [number, number]
+  /** somewhere else in the order */
+  moved?: true
+  /** done in turns with something it wasn't before, or with nothing now */
+  superset?: 'joined' | 'split'
+}
+
+/** Each item's partners in its superset, as one string of their lifts: empty for one done on its own. */
+function partnersOf(items: { exerciseId: string; superset?: string }[]): string[] {
+  // which superset each is in: the ones next to each other with the same key
+  const group = items.map(() => -1)
+  for (let i = 0, g = 0; i < items.length;) {
+    const key = items[i].superset
+    let j = i + 1
+    while (key && j < items.length && items[j].superset === key) j++
+    if (j - i > 1) group.fill(g++, i, j)
+    i = j
+  }
+  return items.map((_, i) =>
+    group[i] < 0
+      ? ''
+      : items
+          .filter((_, j) => j !== i && group[j] === group[i])
+          .map((y) => baseId(y.exerciseId))
+          .sort()
+          .join(' '),
+  )
+}
+
+/** The longest run of numbers in a list that rise in its order: the places that kept theirs against each other. */
+function rising(xs: number[]): Set<number> {
+  const len = xs.map(() => 1)
+  const prev = xs.map(() => -1)
+  for (let i = 0; i < xs.length; i++)
+    for (let j = 0; j < i; j++)
+      if (xs[j] < xs[i] && len[j] + 1 > len[i]) {
+        len[i] = len[j] + 1
+        prev[i] = j
+      }
+  const out = new Set<number>()
+  for (let i = len.indexOf(Math.max(0, ...len)); i >= 0; i = prev[i]) out.add(xs[i])
+  return out
+}
+
+/**
+ * What keeping today's session would change in the workout it came from, the exercises in today's order and then the
+ * ones taken out: one added (with its sets), taken out, its sets changed, moved, or put in or out of a superset. The
+ * first of a lift in one is the first of it in the other. Moved is the fewest that did: the ones off the longest run
+ * that's still in the workout's order. Nothing when today was the workout as it stands.
+ */
+export function changesOf(routine: RoutineItem[], exercises: WorkoutExercise[]): Change[] {
+  const kept = keptItems(exercises)
+  const keys = (items: { exerciseId: string }[]) => {
+    const seen = new Map<string, number>()
+    return items.map((x) => {
+      const id = baseId(x.exerciseId)
+      seen.set(id, (seen.get(id) ?? 0) + 1)
+      return `${id}#${seen.get(id)}`
+    })
+  }
+  const was = keys(routine)
+  const now = keys(kept)
+  const at = new Map(was.map((k, i) => [k, i]))
+  const stay = rising(now.flatMap((k) => (at.has(k) ? [at.get(k)!] : [])))
+  const before = partnersOf(routine)
+  const after = partnersOf(kept)
+  const out: Change[] = []
+  now.forEach((k, j) => {
+    const i = at.get(k)
+    const c: Change = { exerciseId: kept[j].exerciseId }
+    if (i === undefined) c.added = kept[j].sets
+    else {
+      if (routine[i].sets !== kept[j].sets) c.sets = [routine[i].sets, kept[j].sets]
+      if (!stay.has(i)) c.moved = true
+      if (before[i] !== after[j]) c.superset = after[j] ? 'joined' : 'split'
+    }
+    if (Object.keys(c).length > 1) out.push(c)
+  })
+  was.forEach((k, i) => {
+    if (!now.includes(k)) out.push({ exerciseId: baseId(routine[i].exerciseId), removed: true })
+  })
+  return out
+}
+
+/** A change in a few words: "Added · 3 sets", "Taken out", "Moved · 3 → 4 sets", "Superset". */
+export function changeText(c: Change): string {
+  if (c.removed) return 'Taken out'
+  if (c.added !== undefined) return `Added · ${c.added} ${c.added === 1 ? 'set' : 'sets'}`
+  return [c.moved && 'Moved', c.superset === 'joined' && 'Superset', c.superset === 'split' && 'No superset', c.sets && `${c.sets[0]} → ${c.sets[1]} sets`]
+    .filter(Boolean)
+    .join(' · ')
 }
