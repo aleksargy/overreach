@@ -135,7 +135,7 @@ export function logRows(ex: Exercise, we: WorkoutExercise, target: Target, past:
         phCount =
           planned ??
           (strongest && known && strongest.kg + body > 0 && on + body > 0
-            ? Math.max(1, Math.round(repsAt(strongest.kg + body, strongest.count, on + body) - fall))
+            ? Math.max(1, Math.round(repsAt(strongest.kg + body, strongest.count, on + body, ex.curve) - fall))
             : countAt(ex, { kg: kgPlan, count: countPlan }, on, bodyKg))
       }
     }

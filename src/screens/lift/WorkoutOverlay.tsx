@@ -217,7 +217,7 @@ const lastText = (ex: Exercise, r: Row) => (r.previous ? setText(ex, r.previous)
 const weightHint = (ex: Exercise, r: Row) => (r.phKg !== undefined ? fmtKg(r.phKg) : ex.kind === 'weighted-bodyweight' || r.s.kind === 'warmup' || r.s.kind === 'drop' ? '0' : '')
 
 /** how tall each plate is drawn: the big ones tall, the change small */
-const PLATE: Record<number, string> = { 25: 'h-[46px]', 20: 'h-[42px]', 15: 'h-[38px]', 10: 'h-8', 5: 'h-[25px]', 2.5: 'h-5', 1.25: 'h-[17px]' }
+const PLATE: Record<number, string> = { 25: 'h-[46px]', 20: 'h-[42px]', 15: 'h-[38px]', 10: 'h-8', 5: 'h-[25px]', 2.5: 'h-5', 2: 'h-[18.5px]', 1.25: 'h-[17px]' }
 
 /** One end of the bar with the plates for a side on it, biggest first, each with its weight. */
 function Plates({ list }: { list: number[] }) {

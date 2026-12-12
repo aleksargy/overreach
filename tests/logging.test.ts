@@ -194,7 +194,7 @@ test('lifts on one belt are laid out a round at a time, the belt typed once for 
     [
       [
         [0, 15, 8],
-        [1, 15, 8],
+        [1, 15, 7],
       ],
       [
         [0, 5, 10],
@@ -215,7 +215,7 @@ test('lifts on one belt are laid out a round at a time, the belt typed once for 
     [
       [
         [0, 17.5, 7],
-        [1, 17.5, 7],
+        [1, 17.5, 6],
       ],
       [
         [0, 7.5, 9],
@@ -238,7 +238,7 @@ test('a round keeps a weight each when the lifts were planned apart, or have bee
   assert.deepEqual([0, 1, 2].map(apart.shared), [false, true, true])
   assert.deepEqual(round(apart, 0), [
     [0, 17.5, 7],
-    [1, 15, 8],
+    [1, 15, 7],
   ])
   // planned at different weights (lifts too far apart to share, each on its own target)
   const own = (kg: number): Target => ({ move: 'more', kg, count: 6, perSet: [{ kg, count: 6 }], note: '+1 rep' })

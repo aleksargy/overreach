@@ -26,7 +26,7 @@ Everything so far was built and tested against the fake Garmin and generated sam
 - The full-screen run map on the phone: pinch and drag in the home-screen app, and his places away from home (Cyprus, Málaga) as dots.
 - Fog of war on real data: whether the streets lit are the ones Alex ran. Real GPS wobbles more than the made-up runs it was tuned on, park paths without a name aren't streets, and a side street brushed at a corner can still light a few metres.
 - The match replay and the run map on real data: real GPS wobbles more than the sample's, and real runs start from more than one place. The fake Garmin's runs all go round one circle, so live mode locally draws a single loop.
-- The Lift tab's rules over months of real sessions: Alex has a few weeks logged. The 26 Nov rules were tuned on simulated lifters, who tire the same amount every set and whose reps follow Epley exactly; his won't.
+- The Lift tab's rules over months of real sessions: Alex has a few weeks logged. The 26 Nov rules were tuned on simulated lifters, who tire the same amount every set and whose reps follow Epley exactly; his don't. Since 12 Dec the reps go by his own curve and his fall, replayed over his first twelve sessions. The ranges it learns read his weakest set, and his sets fall 2–3 reps each, so they came out low (chin-ups and dips 1–4, pushdowns 1–5): with his fall the sets asked come out right, but a range read from his first set may suit him better.
 
 ## Ideas on the shelf
 
