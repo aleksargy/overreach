@@ -461,6 +461,11 @@ test('a top set over its range goes up a step, not to the bottom of the range', 
   const rdlRpt: Exercise = { ...rdl, repRange: [5, 8], pyramid: true }
   const t = nextWith(rdlRpt, { sets: 3 }, session(rdlRpt, 3, [set(90, 9), set(90, 9), set(70, 12)]))
   assert.deepEqual([t.move, t.kg, t.count, t.note], ['up', 92.5, 7, '+2.5 kg'])
+  assert.deepEqual(ladder(t), [
+    [92.5, 7],
+    [82.5, 10],
+    [75, 9],
+  ])
   // far over the range, it still takes as many steps as bring the reps back under the top
   const far = nextWith(rdlRpt, { sets: 3 }, session(rdlRpt, 3, [set(80, 14), set(72.5, 12), set(65, 12)]))
   assert.deepEqual([far.move, far.kg], ['up', 95])
