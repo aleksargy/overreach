@@ -26,6 +26,7 @@ import {
   openRun,
   perWeekOf,
   planFor,
+  plates,
   pyramidStep,
   sessionsByWeek,
   progressOf,
@@ -427,16 +428,16 @@ test('a reverse pyramid: the top set moves by the usual rules and the sets after
     { kg: 65, count: 10 },
   ])
   assert.equal(targetText(rpt, t), '80 kg × 7')
-  // the top set at the top of its range goes up to what it says you'd lift for a rep over the bottom of it (80 × 10
-  // says about 86 for 7), and the sets under it go up with it, at the reps their own last go says they'd get there
+  // the top set at the top of its range takes the fewest steps that bring its reps back under the top (80 × 10 says
+  // about 8 at 82.5), and the sets under it go a tenth under it, at the reps their own last go says they'd get there
   const up = next(rpt, session(rpt, 3, [set(80, 10), set(72.5, 10), set(65, 12)]))
   assert.deepEqual(
     [up.move, up.note, ladder(up)],
     [
       'up',
-      '+5 kg',
+      '+2.5 kg',
       [
-        [85, 7],
+        [82.5, 8],
         [75, 9],
         [67.5, 10],
       ],
@@ -454,16 +455,35 @@ test('a reverse pyramid: the top set moves by the usual rules and the sets after
   assert.deepEqual(more.perSet[2], { kg: 65, count: 12 })
 })
 
+test('a top set over its range goes up a step, not to the bottom of the range', () => {
+  // Alex's RDL on 12 Dec: 90 × 9 twice, then 70 × 12, as a 5–8 pyramid. Jumping the top set to the weight for a rep
+  // over the bottom of its range asked for 97.5 × 6: "+7.5kg here is crazy no?". A step says about 8 at 92.5
+  const rdlRpt: Exercise = { ...rdl, repRange: [5, 8], pyramid: true }
+  const t = nextWith(rdlRpt, { sets: 3 }, session(rdlRpt, 3, [set(90, 9), set(90, 9), set(70, 12)]))
+  assert.deepEqual([t.move, t.kg, t.count, t.note], ['up', 92.5, 7, '+2.5 kg'])
+  // far over the range, it still takes as many steps as bring the reps back under the top
+  const far = nextWith(rdlRpt, { sets: 3 }, session(rdlRpt, 3, [set(80, 14), set(72.5, 12), set(65, 12)]))
+  assert.deepEqual([far.move, far.kg], ['up', 95])
+})
+
+test('plates are drawn only when they make the weight', () => {
+  assert.deepEqual(plates(97.5), [25, 10, 2.5, 1.25])
+  assert.deepEqual(plates(45), [10, 2.5])
+  // 13.25 a side: 10 and 2.5 would have said 45
+  assert.deepEqual(plates(46.5), [])
+  assert.deepEqual(plates(20), [])
+})
+
 test('a reverse pyramid comes down in even steps, whatever shape the last session had', () => {
   // Alex's RDL, made a pyramid of 5–8 after ramping 40 × 10 and 60 × 10 to 80 × 9: the ramp isn't the pyramid's sets,
-  // and 80 × 9 says about 87 kg for 6, a rep over the bottom of the range; the two after it a tenth lighter each
+  // and 80 × 9 goes up a step, which says 7; the two after it a tenth lighter each
   const rdlRpt: Exercise = { ...rdl, repRange: [5, 8], pyramid: true }
   const t = nextWith(rdlRpt, { sets: 3 }, session(rdlRpt, 3, [set(40, 10), set(60, 10), set(80, 9)]))
-  assert.deepEqual([t.move, t.kg, t.count, t.note], ['up', 85, 6, '+5 kg'])
+  assert.deepEqual([t.move, t.kg, t.count, t.note], ['up', 82.5, 7, '+2.5 kg'])
   assert.deepEqual(ladder(t), [
-    [85, 6],
-    [77.5, 8],
-    [70, 10],
+    [82.5, 7],
+    [75, 9],
+    [67.5, 11],
   ])
   // warm-ups left unmarked before a pyramid aren't its sets either
   const warmed = nextWith(rdlRpt, { sets: 3 }, session(rdlRpt, 3, [set(40, 10), set(60, 5), set(87.5, 6), set(80, 8), set(72.5, 10)]))
@@ -528,22 +548,22 @@ test('chin-ups and dips done in turns go round on one belt, at the weaker one’
   const { lifts, items } = inTurns(chin, dip)
   const o = { bodyKg: 78 }
   const first = both(5, [chin, [set(15, 7), set(15, 6), set(15, 5)]], [dip, [set(12.5, 9), set(12.5, 7), set(12.5, 5), set(undefined, 7, 'drop')]])
-  // on its own, dips' 9 beat the top of its range, so its top set goes up, and the sets under it come down evenly
+  // on its own, dips' 9 beat the top of its range, so its top set goes up a step, and the sets under it come down evenly
   const own = targetFor(dip, historyFor(dip.id, [first]), { sets: 3, ...o })
   assert.deepEqual(
     [own.move, own.note, ladder(own)],
     [
       'up',
-      '+10 kg',
+      '+2.5 kg',
       [
-        [22.5, 5],
-        [12.5, 8],
-        [2.5, 9],
+        [15, 7],
+        [5, 10],
+        [undefined, 11],
       ],
     ],
   )
   // in turns, chin-ups are the weaker (7 at +15 says less than 9 at +12.5) and haven't earned more weight: they set
-  // the belt, and dips go up to it and do the reps that leaves them
+  // the belt, at the weight dips' own step takes them to
   const [c, d] = planFor(items, lifts, [first], o) as Target[]
   assert.deepEqual(
     [c.move, c.note, ladder(c)],
@@ -562,9 +582,9 @@ test('chin-ups and dips done in turns go round on one belt, at the weaker one’
     [
       'up',
       '+2.5 kg',
-      '+15 kg × 8',
+      '+15 kg × 7',
       [
-        [15, 8],
+        [15, 7],
         [5, 10],
         [undefined, 11],
       ],
@@ -586,17 +606,17 @@ test('chin-ups and dips done in turns go round on one belt, at the weaker one’
   assert.deepEqual(
     [c2.note, ladder(c2)],
     [
-      '+7.5 kg',
+      '+2.5 kg',
       [
-        [22.5, 5],
-        [12.5, 7],
+        [17.5, 7],
+        [7.5, 9],
         [2.5, 11],
       ],
     ],
   )
   assert.deepEqual(
     ladder(d2).map((x) => x[0]),
-    [22.5, 12.5, 2.5],
+    [17.5, 7.5, 2.5],
   )
   // or dips did and chin-ups didn't: dips wait at that weight, a rep more than last time, rather than go on alone
   const short = both(-2, [chin, [set(15, 7), set(5, 10), set(undefined, 12)]], [dip, [set(15, 8), set(5, 10), set(undefined, 11)]])

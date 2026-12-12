@@ -20,9 +20,9 @@
 // go doesn't pull it down, and backing off counts weeks, not sessions.
 //
 // A reverse pyramid (`Exercise.pyramid`) is a top set and the sets that follow it
-// down. The top set moves by the rules above as one all-out set: at the top of
-// its range it goes up to the weight it says you'd lift for a rep over the
-// bottom of it. Each set after it sits a tenth of the load under the one above,
+// down. The top set moves by the rules above, as straight sets do: at the top
+// of its range, the fewest steps that bring its reps back under the top. Each
+// set after it sits a tenth of the load under the one above,
 // two reps higher, at the reps its last go says it would get there; one that was
 // already a step down the pyramid and still fits under the set above keeps its
 // weight and aims for one more rep. So the sets come down in even steps, whatever
@@ -206,11 +206,6 @@ export interface TargetOptions {
   now?: Date
   /** your body weight, for lifts that add weight to you */
   bodyKg?: number
-  /**
-   * one all-out set (a reverse pyramid's top set): at the top of its range it goes up to what it says you'd lift for a
-   * rep over the bottom of it, rather than the fewest steps that bring the reps back inside the range
-   */
-  single?: boolean
 }
 
 const DAY = 86_400_000
@@ -534,11 +529,9 @@ export function targetFor(ex: Exercise, sessions: ExerciseSession[], o: TargetOp
     // the reps the weakest set says you'd get at a weight
     const reps = (x: number) => repsAt(load(kg), least, load(x)) + 1e-9
     const most = floorTo(load(kg) * MOST_UP - (body ?? 0), step)
-    // one all-out set starts again from the bottom of its range: the weight it says you'd lift for a rep more than
-    // that, so an ordinary day still makes the range
-    if (o.single) next = Math.max(next, Math.min(most, floorTo(kgFor(load(kg), least, Math.min(lo + 1, Math.max(lo, hi - 1))) - (body ?? 0), step)))
-    // straight sets take the fewest steps that bring the reps back under the top of the range
-    else while (reps(next) >= hi && round(next + step, 2) <= most && reps(round(next + step, 2)) >= lo) next = round(next + step, 2)
+    // the fewest steps that bring the reps back under the top of the range, a pyramid's top set too. (Jumping a top set
+    // to the weight for a rep over the bottom of its range asked Alex for 97.5 × 6 after 90 × 9: "+7.5kg here is crazy")
+    while (reps(next) >= hi && round(next + step, 2) <= most && reps(round(next + step, 2)) >= lo) next = round(next + step, 2)
     // a step too big to make the bottom of the range waits for more reps, unless they've stopped coming
     if (reps(next) < lo && least < 2 * hi && !stalled) return more(least + 1)
     // and the reps start again from what that weight should leave you
@@ -582,8 +575,8 @@ export const pyramidOf = (ex: Pick<Exercise, 'kind' | 'repRange'>, sets: SetEntr
 
 /**
  * A reverse pyramid: the top set, and the sets that follow it down. The top set moves by the same rules as straight
- * sets, from the top set of the sessions before, as one all-out set: at the top of its range it goes up to what it
- * says you'd lift for a rep over the bottom of it. Each set after it is placed under the one above (`stepDown`), so
+ * sets, from the top set of the sessions before: at the top of its range it takes the fewest steps that bring its reps
+ * back under the top. Each set after it is placed under the one above (`stepDown`), so
  * the weights come down in even steps whatever shape the last session had. The headline (`kg`, `count`, `move`,
  * `note`) is the top set's.
  */
@@ -591,7 +584,7 @@ function pyramidTarget(ex: Exercise, history: ExerciseSession[], sessions: Exerc
   // the week's best session, from its top set
   const last = pyramidOf(ex, history[0].sets)
   const tops = sessions.map((h) => ({ ...h, sets: pyramidOf(ex, h.sets).slice(0, 1) })).filter((h) => h.sets.length)
-  const top = targetFor({ ...ex, pyramid: false }, tops, { now: o.now, bodyKg: o.bodyKg, single: true })
+  const top = targetFor({ ...ex, pyramid: false }, tops, { now: o.now, bodyKg: o.bodyKg })
   const perSet: Target['perSet'] = [{ kg: top.kg, count: top.count }]
   // as many sets as the workout has, or as that session had
   for (let k = 1; k < Math.max(1, o.sets ?? last.length); k++) perSet.push(stepDown(ex, k, perSet[k - 1], last, top.move === 'back', o.bodyKg))
@@ -924,7 +917,10 @@ function mainLine(ex: Pick<Exercise, 'kind'>, w: SetEntry[]): string {
   return w.map((s) => setText(ex, s)).join(', ')
 }
 
-/** Plates per side for a barbell load. */
+/**
+ * Plates per side for a barbell load, or none when they can't make it: 46.5 on a 20 kg bar is 13.25 a side, which
+ * 10 and 2.5 come 0.75 short of, and drawing those said 45.
+ */
 export function plates(total: number, bar = 20): number[] {
   const out: number[] = []
   let side = (total - bar) / 2
@@ -934,7 +930,7 @@ export function plates(total: number, bar = 20): number[] {
       side -= p
     }
   }
-  return out
+  return Math.abs(side) < 1e-6 ? out : []
 }
 
 export interface LiftRecord {
