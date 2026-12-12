@@ -3,9 +3,11 @@
 // The plan is double progression, worked out from what you lifted: every
 // exercise has a rep range and one working weight. The weakest set aims for one
 // more rep each session and the others for what they did last time; every set at
-// the top of the range earns more weight: a step, or as many as it takes to bring
-// the reps back inside the range, and the reps start again from what an estimated
-// one-rep max says the new weight leaves you, never under the bottom of the range.
+// the top of the range earns more weight: a step, and more only while a step
+// leaves the reps over the top, and the reps start again from what an estimated
+// one-rep max says the new weight leaves you, never under the bottom of the range,
+// with each set before the last a fall more (`fallOf`). The estimate is Epley's
+// formula with your own constant, learned from your sets as you lift (`curvesOf`).
 // Lighter sets before the first at the working weight are the ramp up to it: they
 // keep their weight and reps, and the rules run on the sets from there.
 // Around that: a step too big to make the bottom of the range waits for more
@@ -225,12 +227,17 @@ const floorTo = (x: number, step: number) => round(Math.floor(x / step + 1e-9) *
 export const fmtKg = (x: number) => (Number.isInteger(x) ? String(x) : x.toFixed(x * 10 === Math.round(x * 10) ? 1 : 2))
 const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
 
-/** Reps a set of `reps` at `from` kg says you'd get at `kg`, by its estimated one-rep max (Epley). */
-export const repsAt = (from: number, reps: number, kg: number) => 30 * ((from * (1 + reps / 30)) / kg - 1)
+/** Epley's constant: a set of r reps at w kg says you'd lift w × (1 + r / 30) once. */
+export const EPLEY = 30
+/**
+ * Reps a set of `reps` at `from` kg says you'd get at `kg`, by its estimated one-rep max: Epley's, or with your own
+ * constant for the lift (`Exercise.curve`, learned by `curvesOf`).
+ */
+export const repsAt = (from: number, reps: number, kg: number, k = EPLEY) => k * ((from * (1 + reps / k)) / kg - 1)
 /** The weight a set of `reps0` at `from` kg says you'd lift for `reps`. */
-export const kgFor = (from: number, reps0: number, reps: number) => (from * (1 + reps0 / 30)) / (1 + reps / 30)
+export const kgFor = (from: number, reps0: number, reps: number, k = EPLEY) => (from * (1 + reps0 / k)) / (1 + reps / k)
 /** A set moved to another weight: the reps it says you'd get there, to the nearest one. */
-const repsFor = (from: number, reps: number, kg: number) => Math.round(repsAt(from, reps, kg))
+const repsFor = (from: number, reps: number, kg: number, k = EPLEY) => Math.round(repsAt(from, reps, kg, k))
 
 /** How long off before a tenth comes off: four weeks, or three times your usual gap between sessions if that's longer. */
 export function breakDays(history: ExerciseSession[]): number {
@@ -349,7 +356,7 @@ export function habitsOf(ex: Exercise, sessions: ExerciseSession[], bodyKg?: num
       held = 0
     } else if (now.kg === was.kg) {
       // a step too big to make the range waits for more reps by the plan's own rules: staying then is no say
-      const reach = body === undefined || was.kg + body <= 0 || repsAt(was.kg + body, was.count, was.kg + step + body) >= Math.max(1, hi - wide)
+      const reach = body === undefined || was.kg + body <= 0 || repsAt(was.kg + body, was.count, was.kg + step + body, ex.curve) >= Math.max(1, hi - wide)
       if (was.count >= hi && reach) hi = was.count + 1
       held++
     } else held = 0
@@ -357,7 +364,10 @@ export function habitsOf(ex: Exercise, sessions: ExerciseSession[], bodyKg?: num
   return { repRange: [Math.max(1, hi - wide), Math.max(2, hi)], pyramid: pyramid || undefined }
 }
 
-/** Every lift with its habits read from its sessions (`habitsOf`): what the targets, the plan and the goals go by. */
+/**
+ * Every lift with its habits read from its sessions: the range and the shape of its sets (`habitsOf`), and how many
+ * reps a change of weight is worth on it (`curvesOf`). What the targets, the plan and the goals go by.
+ */
 export function withHabits(exercises: Map<string, Exercise>, workouts: Workout[], bodyKg?: number): Map<string, Exercise> {
   const sessions = new Map<string, ExerciseSession[]>()
   for (const w of workouts) {
@@ -367,27 +377,114 @@ export function withHabits(exercises: Map<string, Exercise>, workouts: Workout[]
       if (sets.length) sessions.set(we.exerciseId, [...(sessions.get(we.exerciseId) ?? []), { workoutId: w.id, date: w.start, sets }])
     }
   }
-  const out = new Map(exercises)
+  for (const list of sessions.values()) list.sort((a, b) => b.date.localeCompare(a.date))
+  // the shape of your sets first, which says where a set's range ends; then your curve; then the range again by it
+  const shaped = new Map(exercises)
   for (const [id, list] of sessions) {
     const ex = exercises.get(id)
-    if (!ex) continue
-    const habits = habitsOf(
-      ex,
-      list.sort((a, b) => b.date.localeCompare(a.date)),
-      bodyKg,
-    )
-    if (habits.repRange[0] !== ex.repRange[0] || habits.repRange[1] !== ex.repRange[1] || !!habits.pyramid !== !!ex.pyramid) out.set(id, { ...ex, ...habits })
+    if (ex) shaped.set(id, { ...ex, ...habitsOf(ex, list, bodyKg) })
+  }
+  const curves = curvesOf(shaped, sessions, bodyKg)
+  const out = new Map(exercises)
+  for (const [id, ex] of exercises) {
+    const curve = curves.get(id)
+    const list = sessions.get(id)
+    const habits = list && habitsOf({ ...ex, curve }, list, bodyKg)
+    const changed = !!habits && (habits.repRange[0] !== ex.repRange[0] || habits.repRange[1] !== ex.repRange[1] || !!habits.pyramid !== !!ex.pyramid)
+    if (changed || curve !== undefined) out.set(id, { ...ex, ...(changed ? habits : {}), ...(curve === undefined ? {} : { curve }) })
   }
   return out
 }
 
-/** How many reps a set usually gives up to the one before it at the same weight, from your last ten sessions: one, until they say. */
-export function fallOf(ex: Pick<Exercise, 'kind' | 'repRange'>, history: ExerciseSession[]): number {
+// ---- your curve: how many reps a change of weight is worth
+//
+// Epley's formula says a set of r reps at w kg is worth w × (1 + r / 30) once, and from that what you'd get at any
+// other weight: the reps a heavier weight is asked for, a set placed down a pyramid, the reps that follow a weight
+// typed in. The 30 is everyone's. Yours is read from what you've lifted wherever the weight moved: a set at another
+// weight than the same set last time, or a set lighter than the one before it. Each says what constant would have
+// called it, and the further the weight moved the more it says. They're averaged with Epley's 30 counting as a few of
+// them: first across all your lifts, then each lift from its own sets with yours counting the same way. So it starts
+// as everyone's, turns into yours as you lift and follows you as you change (a set counts half after twelve weeks).
+// (Alex's first month said about 16: after 80 × 9 he did 90 × 7, where Epley's said under 5, and his sets after a
+// heavy one came in under what it said.)
+
+/** how far a weight has to move between two sets to say anything: from 2%; over 30% is other equipment, not a heavier set */
+const CURVE_MOVE: [number, number] = [0.02, 0.3]
+/** what one set can say on its own, so an odd one (a cable stack's numbers, a bad day) can't swing it */
+const CURVE_SAYS: [number, number] = [10, 60]
+/** what the curve it starts from counts for: about five sets that moved the weight a tenth */
+const CURVE_PRIOR = 0.05
+/** how much less an older set counts: half after twelve weeks */
+const CURVE_HALF_LIFE = 12 * 7 * DAY
+
+interface Moved {
+  /** the constant that would have called it */
+  k: number
+  /** what it says: the move's size squared, less as it gets older */
+  w: number
+}
+
+/** The sets of a lift that moved the weight (sessions newest first): what each says the constant is, and how much it says. */
+function movesOf(ex: Exercise, sessions: ExerciseSession[], bodyKg: number | undefined, newest: number): Moved[] {
+  const body = ex.kind === 'weighted-bodyweight' ? bodyKg : 0
+  if (!loaded(ex) || body === undefined) return []
+  const out: Moved[] = []
+  const add = (a: SetEntry, b: SetEntry, j: number, date: string) => {
+    const [w1, w2] = [(a.kg ?? 0) + body, (b.kg ?? 0) + body]
+    const [r1, r2] = [a.reps ?? 0, b.reps ?? 0]
+    const move = Math.abs(w2 / w1 - 1)
+    if (w1 <= 0 || w2 <= 0 || !r1 || !r2 || move < CURVE_MOVE[0] || move > CURVE_MOVE[1]) return
+    // a set that got to the top of its range may have stopped there, short of what it could do
+    if (r2 >= (ex.pyramid ? pyramidRange(ex, j) : ex.repRange)[1]) return
+    const x = w1 / w2 - 1
+    const k = (r2 - (r1 * w1) / w2) / x
+    out.push({ k: Math.min(CURVE_SAYS[1], Math.max(CURVE_SAYS[0], k)), w: x * x * 0.5 ** ((newest - Date.parse(date)) / CURVE_HALF_LIFE) })
+  }
+  // each session from its top set on, oldest first: a set lighter than the one before it, and each set against the
+  // same set last time
+  const runs = sessions.map((h) => ({ date: h.date, sets: pyramidOf(ex, h.sets) })).reverse()
+  runs.forEach((run, n) => {
+    for (let j = 1; j < run.sets.length; j++) if ((run.sets[j].kg ?? 0) < (run.sets[j - 1].kg ?? 0)) add(run.sets[j - 1], run.sets[j], j, run.date)
+    if (n)
+      for (let j = 0; j < Math.min(run.sets.length, runs[n - 1].sets.length); j++) if (run.sets[j].kg !== runs[n - 1].sets[j].kg) add(runs[n - 1].sets[j], run.sets[j], j, run.date)
+  })
+  return out
+}
+
+/** The constant a lift's moves say, starting from `from`: their average, with `from` counting as a few of them. */
+const curveFrom = (moved: Moved[], from: number) => moved.reduce((s, m) => s + m.k * m.w, CURVE_PRIOR * from) / moved.reduce((s, m) => s + m.w, CURVE_PRIOR)
+
+/**
+ * How many reps a change of weight is worth, lift by lift (sessions newest first): yours across every lift, starting
+ * from Epley's 30, and each lift's from its own sets, starting from yours. A lift with nothing of its own has yours;
+ * with nothing anywhere, there's no curve and Epley's goes.
+ */
+export function curvesOf(exercises: Map<string, Exercise>, sessions: Map<string, ExerciseSession[]>, bodyKg?: number): Map<string, number> {
+  const newest = Math.max(0, ...[...sessions.values()].map((list) => (list.length ? Date.parse(list[0].date) : 0)))
+  const moved = new Map<string, Moved[]>()
+  for (const [id, list] of sessions) {
+    const ex = exercises.get(id)
+    if (ex) moved.set(id, movesOf(ex, list, bodyKg, newest))
+  }
+  const all = [...moved.values()].flat()
+  const out = new Map<string, number>()
+  if (!all.length) return out
+  const yours = curveFrom(all, EPLEY)
+  for (const ex of exercises.values()) if (loaded(ex)) out.set(ex.id, Math.round(curveFrom(moved.get(ex.id) ?? [], yours)))
+  return out
+}
+
+/**
+ * How many reps a set usually gives up to the one before it at the same weight, from your last ten sessions: `none`
+ * until they say (one in the logger, which goes by it as you lift; none in the plan, so sets stay level until yours
+ * aren't).
+ */
+export function fallOf(ex: Pick<Exercise, 'kind' | 'repRange'>, history: ExerciseSession[], none = 1): number {
   const falls = history.slice(0, 10).flatMap((h) => {
     const main = withoutTries(ex, work(h.sets))
     return main.slice(1).flatMap((s, i) => ((s.kg ?? 0) === (main[i].kg ?? 0) ? [countOf(ex, main[i]) - countOf(ex, s)] : []))
   })
-  return falls.length >= 3 ? Math.max(0, Math.min(3, median(falls))) : 1
+  return falls.length >= 3 ? Math.max(0, Math.min(3, median(falls))) : none
 }
 
 /**
@@ -452,19 +549,24 @@ export function targetFor(ex: Exercise, sessions: ExerciseSession[], o: TargetOp
   const body = ex.kind === 'weighted-bodyweight' ? o.bodyKg : 0
   const known = body !== undefined && kg + body > 0
   const load = (x: number) => x + (body ?? 0)
+  // how many reps a change of weight is worth on this lift: Epley's, or what your sets have shown
+  const k = ex.curve ?? EPLEY
   // what each set comes to at that weight: its reps, or for a lighter set what it says you'd get, short of the top
   // (a set done lighter doesn't count as done at the top)
   const counts = last.map((s) =>
-    (s.kg ?? 0) === kg ? (s.reps ?? 0) : Math.min(hi - 1, known ? Math.max(0, Math.floor(repsAt(load(s.kg ?? 0), s.reps ?? 0, load(kg)))) : (s.reps ?? 0)),
+    (s.kg ?? 0) === kg ? (s.reps ?? 0) : Math.min(hi - 1, known ? Math.max(0, Math.floor(repsAt(load(s.kg ?? 0), s.reps ?? 0, load(kg), k))) : (s.reps ?? 0)),
   )
   const least = Math.min(...counts)
   // the reps of the sets done at the working weight: only they can say the weight was wrong
   const atKg = last.filter((s) => (s.kg ?? 0) === kg).map((s) => s.reps ?? 0)
+  // at a new weight the last set aims for `count`, and each set before it for the reps your sets usually give up to
+  // the next more: 7, 5, 3 rather than 3, 3, 3 for sets that go 7, 5, 4 (Alex's chin-ups)
+  const fall = fallOf(ex, sessions, 0)
   const at = (next: number, move: 'up' | 'back', count: number): Target => ({
     move,
     kg: next || undefined,
     count,
-    perSet: [...rampTo(next), ...last.map(() => ({ kg: next || undefined, count }))],
+    perSet: [...rampTo(next), ...last.map((_, j) => ({ kg: next || undefined, count: Math.round(count + fall * (last.length - 1 - j)) }))],
     note: `${move === 'up' ? '+' : '−'}${fmtKg(round(Math.abs(next - kg), 2))} kg`,
   })
   const more = (count: number, note = `+${plural(count - least, 'rep')}`): Target => ({
@@ -496,7 +598,7 @@ export function targetFor(ex: Exercise, sessions: ExerciseSession[], o: TargetOp
   // aiming mid-range. One set falling away is the day, not the weight, and a lighter set (or one done lighter) never
   // says you failed at it. (Far over the range is the top of the range, below: the weight goes up as far as it takes.)
   if (known && !best && Math.max(...atKg) <= lo - FAR) {
-    const fit = floorTo(kgFor(load(kg), Math.min(...atKg), mid) - (body ?? 0), step)
+    const fit = floorTo(kgFor(load(kg), Math.min(...atKg), mid, k) - (body ?? 0), step)
     // the bar can't go under a step, though weight added to you can go back to none
     const minKg = ex.kind === 'weight' ? step : 0
     const next = Math.min(kg - step, Math.max(minKg, fit))
@@ -512,7 +614,7 @@ export function targetFor(ex: Exercise, sessions: ExerciseSession[], o: TargetOp
   const stalled = recent.length === STUCK && Math.max(recent[0].mean, recent[1].mean) <= Math.min(recent[STUCK - 2].mean, recent[STUCK - 1].mean)
   if (under || (stalled && least < hi)) {
     const up = round(kg + step, 2)
-    const left = known ? repsAt(load(kg), least, load(up)) + 1e-9 : 0
+    const left = known ? repsAt(load(kg), least, load(up), k) + 1e-9 : 0
     if (!under && left >= lo) return at(up, 'up', Math.min(hi, Math.floor(left)))
     const next = best ? undefined : lighter()
     if (next !== undefined) return at(next, 'back', mid)
@@ -527,11 +629,13 @@ export function targetFor(ex: Exercise, sessions: ExerciseSession[], o: TargetOp
     // without the whole load there's nothing to estimate from: a step, and the bottom of the range
     if (!known) return at(next, 'up', lo)
     // the reps the weakest set says you'd get at a weight
-    const reps = (x: number) => repsAt(load(kg), least, load(x)) + 1e-9
+    const reps = (x: number) => repsAt(load(kg), least, load(x), k) + 1e-9
     const most = floorTo(load(kg) * MOST_UP - (body ?? 0), step)
-    // the fewest steps that bring the reps back under the top of the range, a pyramid's top set too. (Jumping a top set
-    // to the weight for a rep over the bottom of its range asked Alex for 97.5 × 6 after 90 × 9: "+7.5kg here is crazy")
-    while (reps(next) >= hi && round(next + step, 2) <= most && reps(round(next + step, 2)) >= lo) next = round(next + step, 2)
+    // a step, and another only while the reps it leaves you are still over the top of the range, a pyramid's top set
+    // too. (Jumping a top set to the weight for a rep over the bottom of its range asked Alex for 97.5 × 6 after 90 × 9:
+    // "+7.5kg here is crazy". And with his own curve, where a step costs fewer reps than Epley's says, bringing the
+    // reps under the top would have asked 95 × 7: at the top is close enough, and the next step comes next time)
+    while (Math.floor(reps(next)) > hi && round(next + step, 2) <= most && reps(round(next + step, 2)) >= lo) next = round(next + step, 2)
     // a step too big to make the bottom of the range waits for more reps, unless they've stopped coming
     if (reps(next) < lo && least < 2 * hi && !stalled) return more(least + 1)
     // and the reps start again from what that weight should leave you
@@ -612,7 +716,7 @@ export function stepDown(ex: Exercise, k: number, above: Target['perSet'][number
   const did = last[k].reps ?? 0
   // the same weight again asks for one more rep; another weight, for what last time says you'd get there (and with
   // no body weight to count for a lift that adds to it, the bottom of the range)
-  const reps = (kg: number) => (kg === was ? did + 1 : body !== undefined && was + body > 0 ? repsFor(was + body, did, kg + body) : lo)
+  const reps = (kg: number) => (kg === was ? did + 1 : body !== undefined && was + body > 0 ? repsFor(was + body, did, kg + body, ex.curve) : lo)
   const cap = Math.max(leastKg(ex), round(over - step, 2))
   let kg = was < (last[k - 1].kg ?? 0) && was >= rung && was <= cap ? was : rung
   // where it was last time, it has a step of its own to earn; just placed, the top of its range is all it's asked
@@ -710,11 +814,11 @@ export function beltMates(items: { exerciseId: string; superset?: string }[], ex
 }
 
 /** The reps a planned set comes to at another weight, by its estimated max: what's asked when the weight under it changes. */
-export function countAt(ex: Pick<Exercise, 'kind'>, plan: { kg?: number; count: number }, kg: number, bodyKg?: number): number {
+export function countAt(ex: Pick<Exercise, 'kind' | 'curve'>, plan: { kg?: number; count: number }, kg: number, bodyKg?: number): number {
   const body = ex.kind === 'weighted-bodyweight' ? bodyKg : 0
   const from = (plan.kg ?? 0) + (body ?? 0)
   if (body === undefined || from <= 0 || kg + body <= 0) return plan.count
-  return Math.max(1, repsFor(from, plan.count, kg + body))
+  return Math.max(1, repsFor(from, plan.count, kg + body, ex.curve))
 }
 
 /** One exercise of a workout, as far as planning it goes: a workout's item, or an exercise of the one in progress. */

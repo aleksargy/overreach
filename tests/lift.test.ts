@@ -11,6 +11,7 @@ import {
   byEquipment,
   countAt,
   currentProgramme,
+  curvesOf,
   doneThisWeek,
   doneWith,
   dropFor,
@@ -123,9 +124,12 @@ test('the top of the range on every set earns more weight, at the reps that weig
   const chin: Exercise = { ...pullUp, repRange: [4, 8] }
   const small = nextWith(chin, { bodyKg: 78 }, session(chin, 3, three(15, 8)))
   assert.deepEqual([small.move, small.kg, small.count], ['up', 17.5, 7])
-  // over the top by so much that a step would leave you there: as many steps as bring the reps back inside the range
-  const two = next(bench, session(bench, 3, three(60, 12)))
-  assert.deepEqual([two.move, two.kg, two.count, two.note], ['up', 65, 8, '+5 kg'])
+  // two over the top is a step that leaves you at the top: 60 × 12 says about 10 at 62.5, and the next step comes next time
+  const one = next(bench, session(bench, 3, three(60, 12)))
+  assert.deepEqual([one.move, one.kg, one.count, one.note], ['up', 62.5, 10, '+2.5 kg'])
+  // over by so much that a step would still leave you over it: as many steps as bring the reps back to the top
+  const two = next(bench, session(bench, 3, three(60, 14)))
+  assert.deepEqual([two.move, two.kg, two.count, two.note], ['up', 65, 10, '+5 kg'])
   // one set short isn't every set
   assert.equal(next(bench, session(bench, 3, [set(60, 10), set(60, 10), set(60, 9)])).move, 'more')
   // nor is a set done lighter: it aims for the working weight, at what it says you'd get there plus one
@@ -180,12 +184,12 @@ test('a step too big for the bottom of the range waits for more reps, until it�
 })
 
 test('far over the range the weight goes up as far as it takes; far under it, every set, sets it again aiming mid-range', () => {
-  // 40 × 15 says 10 at 45 and about 8 at 47.5: three steps at once, a quarter of the load at most
+  // 40 × 15 says about 12 at 42.5 and 10 at 45: two steps at once, to the top of the range; a quarter of the load at most
   const light = next(bench, session(bench, 3, three(40, 15)))
-  assert.deepEqual([light.move, light.kg, light.count, light.note], ['up', 47.5, 7, '+7.5 kg'])
+  assert.deepEqual([light.move, light.kg, light.count, light.note], ['up', 45, 10, '+5 kg'])
   assert.equal(next(bench, session(bench, 3, three(40, 25))).kg, 50)
   // and it doesn't wait for a set the workout has and the session didn't
-  assert.deepEqual([nextWith(bench, { sets: 3 }, session(bench, 3, [set(40, 15), set(40, 15)])).kg], [47.5])
+  assert.deepEqual([nextWith(bench, { sets: 3 }, session(bench, 3, [set(40, 15), set(40, 15)])).kg], [45])
   // 60 × 3 says about 52 kg for 8
   const heavy = next(bench, session(bench, 3, [set(60, 3), set(60, 3)]))
   assert.deepEqual([heavy.move, heavy.kg, heavy.count, heavy.note], ['back', 50, 8, '−10 kg'])
@@ -466,9 +470,12 @@ test('a top set over its range goes up a step, not to the bottom of the range', 
     [82.5, 10],
     [75, 9],
   ])
-  // far over the range, it still takes as many steps as bring the reps back under the top
+  // far over the range, it still takes as many steps as bring the reps back to the top
   const far = nextWith(rdlRpt, { sets: 3 }, session(rdlRpt, 3, [set(80, 14), set(72.5, 12), set(65, 12)]))
-  assert.deepEqual([far.move, far.kg], ['up', 95])
+  assert.deepEqual([far.move, far.kg, far.count], ['up', 92.5, 8])
+  // and with his own curve, where a step costs fewer reps than Epley's says, a step still: at the top, not 95 × 7
+  const his = nextWith({ ...rdlRpt, curve: 13 }, { sets: 3 }, session(rdlRpt, 3, [set(90, 9), set(90, 9), set(70, 12)]))
+  assert.deepEqual([his.move, his.kg, his.count, his.note], ['up', 92.5, 8, '+2.5 kg'])
 })
 
 test('plates are the fewest that make the weight, and none when they can’t', () => {
@@ -997,12 +1004,14 @@ test('a lift learns your range from when you don’t do what it says, and its sh
   // a ramp up to the working weight isn't one
   const ramped = [0, 7, 14].map((d) => session(press, d, [set(20, 12), set(30, 10), set(40, 8), set(40, 7)]))
   assert.equal(habitsOf(press, historyFor(press.id, ramped)).pyramid, undefined)
-  // what the world goes by: only lifts whose habits changed are new, and nothing is saved
+  // what the world goes by, never saved: the range and the shape where they changed, and the curve the sets say
   const learned = weeks([40, 5], [40, 6], [42.5, 5], [42.5, 6])
   const lifts = withHabits(new Map([press, rdl, bench].map((e) => [e.id, e])), [...learned, ...down])
   assert.deepEqual(lifts.get(press.id)!.repRange, [3, 6])
   assert.equal(lifts.get(rdl.id)!.pyramid, true)
-  assert.equal(lifts.get(bench.id), bench)
+  assert.deepEqual({ ...lifts.get(bench.id)!, curve: undefined }, { ...bench, curve: undefined })
+  // and with nothing that moved the weight, nothing but the range and the shape
+  assert.equal(withHabits(new Map([press, bench].map((e) => [e.id, e])), weeks([40, 6], [40, 7])).get(bench.id), bench)
 })
 
 test('nothing backs off from a best', () => {
@@ -1023,8 +1032,43 @@ test('nothing backs off from a best', () => {
 
 test('a set usually gives up a rep to the one before it, or what your sessions say', () => {
   assert.equal(fallOf(bench, []), 1)
+  // the plan goes by none until they say
+  assert.equal(fallOf(bench, [], 0), 0)
   const steady = [0, 7, 14].map((d) => session(bench, d, [set(60, 10), set(60, 8), set(60, 6)]))
   assert.equal(fallOf(bench, historyFor(bench.id, steady)), 2)
   // only sets at the same weight say it
   assert.equal(fallOf(bench, historyFor(bench.id, [session(bench, 0, [set(40, 12), set(50, 8), set(60, 5)])])), 1)
+})
+
+test('at a new weight each set aims for what your sets usually give up to the next more than the last', () => {
+  // sets that go 14, 12, 10 at 60: 62.5 says about 8 for the last, and the sets before it two more each
+  const falling = [3, 10, 17].map((d) => session(bench, d, [set(60, 14), set(60, 12), set(60, 10)]))
+  const t = next(bench, ...falling)
+  assert.deepEqual([t.move, t.kg, t.count, counts(t)], ['up', 62.5, 8, [12, 10, 8]])
+})
+
+test('your curve: how many reps a change of weight is worth, learned from your sets wherever the weight moved', () => {
+  // a made-up lifter whose reps hold up better than Epley's says: 100 × 6, then 90 × 8 and 80 × 11 (Epley's 30 says
+  // 10 and 13), a constant of about 14
+  const rpt: Exercise = { ...rdl, repRange: [5, 8], pyramid: true }
+  const weekly = (weeks: number) => Array.from({ length: weeks }, (_, i) => session(rpt, 7 * i, [set(100, 6), set(90, 8), set(80, 11)]))
+  const curve = (...ws: Workout[]) => withHabits(new Map([rpt, bench].map((e) => [e.id, e])), ws)
+  // one session says a little, starting from everyone's 30; eight say it's theirs
+  const one = curve(...weekly(1)).get(rpt.id)!.curve!
+  const eight = curve(...weekly(8))
+  assert.ok(one > 18 && one < 26, `${one}`)
+  assert.ok(eight.get(rpt.id)!.curve! >= 13 && eight.get(rpt.id)!.curve! <= 16, `${eight.get(rpt.id)!.curve}`)
+  // a lift with nothing of its own has yours, from every lift, which counts the 30 it started from for a little longer
+  const yours = eight.get(bench.id)!.curve!
+  assert.ok(yours > eight.get(rpt.id)!.curve! && yours < 20, `${yours}`)
+  // and what it plans goes by it: 60 × 10 on every set says about 9 at 62.5 with a curve of 15, where Epley's says 8
+  const steady = { ...bench, curve: 15 }
+  assert.deepEqual([next(steady, session(steady, 3, three(60, 10))).kg, next(steady, session(steady, 3, three(60, 10))).count], [62.5, 9])
+  assert.deepEqual([countAt(steady, { kg: 60, count: 10 }, 62.5), countAt(bench, { kg: 60, count: 10 }, 62.5)], [9, 8])
+  // nothing moved the weight, nothing learned: Epley's goes
+  assert.equal(curve(session(rpt, 0, three(100, 6))).get(rpt.id)!.curve, undefined)
+  // over 30% is other equipment or another setup, not a heavier set; and a set that got to the top of its range may
+  // have stopped there, short of what it could do
+  assert.equal(curvesOf(new Map([[bench.id, bench]]), new Map([[bench.id, historyFor(bench.id, [session(bench, 7, three(50, 8)), session(bench, 0, three(25, 9))])]])).size, 0)
+  assert.equal(curvesOf(new Map([[rpt.id, rpt]]), new Map([[rpt.id, historyFor(rpt.id, [session(rpt, 0, [set(100, 6), set(90, 12)])])]])).size, 0)
 })
