@@ -1,34 +1,36 @@
 import { Check, Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Sheet } from '../../components/ui/Sheet'
-import { Field, SearchField, Stepper, inputCls, plainText, useAutoFocus } from '../../components/ui/bits'
+import { Field, SearchField, inputCls, plainText, useAutoFocus } from '../../components/ui/bits'
 import { EQUIPMENT, KINDS, MUSCLES } from '../../data/exercises'
 import { useStore } from '../../data/store'
-import type { Equipment, Exercise, ExerciseKind, Muscle } from '../../data/types'
+import type { Equipment, ExerciseKind, Muscle } from '../../data/types'
 import { useUi } from '../../data/ui'
 import { useWorld } from '../../data/world'
 import { fmtKg, historyFor } from '../../lib/lift'
 import { uid } from '../../lib/rng'
 import { EQUIPMENT_LABEL, MUSCLE_LABEL } from './parts'
 
-const INCREMENTS = [1, 1.25, 2, 2.5, 4, 5, 10]
+/** the steps a lift's weight can go up by */
+export const INCREMENTS = [1, 1.25, 2, 2.5, 4, 5, 10]
 /** the step a new exercise goes up by until you pick one: what that kit usually comes in */
 const STEP: Record<Equipment, number> = { barbell: 2.5, dumbbell: 2, machine: 5, cable: 2.5, kettlebell: 4, band: 2.5, bodyweight: 2.5, other: 2.5 }
+/** the range a new exercise starts from, reps or seconds, until three sessions say what yours is */
+const START_RANGE: Record<ExerciseKind, [number, number]> = { weight: [8, 12], 'weighted-bodyweight': [5, 10], bodyweight: [8, 15], duration: [20, 45] }
 
-/** Create a custom exercise, or tune any exercise's targets. */
+/** Make an exercise of your own. One you have is changed on its page. */
 export function ExerciseSheet() {
   const sheet = useUi((s) => s.sheet)
   const close = useUi((s) => s.close)
   const open = sheet?.type === 'exercise'
-  const editing = open && !!sheet.exerciseId
   return (
-    <Sheet open={open} onClose={close} title={editing ? 'Edit exercise' : 'New exercise'}>
-      {open && <ExerciseForm key={sheet.exerciseId ?? 'new'} exerciseId={sheet.exerciseId} initialName={sheet.name} onSaved={sheet.onSaved} />}
+    <Sheet open={open} onClose={close} title="New exercise">
+      {open && <ExerciseForm initialName={sheet.name} onSaved={sheet.onSaved} />}
     </Sheet>
   )
 }
 
-function Chips<T extends string | number>({
+export function Chips<T extends string | number>({
   value,
   options,
   onChange,
@@ -43,7 +45,7 @@ function Chips<T extends string | number>({
   return (
     <div className="flex flex-wrap gap-2">
       {list.map((o) => (
-        <button key={String(o.key)} type="button" onClick={() => onChange(o.key)} className={`chip ${value === o.key ? 'chip-on' : ''}`}>
+        <button key={String(o.key)} type="button" aria-pressed={value === o.key} onClick={() => onChange(o.key)} className={`chip ${value === o.key ? 'chip-on' : ''}`}>
           {o.label}
         </button>
       ))}
@@ -51,61 +53,90 @@ function Chips<T extends string | number>({
   )
 }
 
-function ExerciseForm({ exerciseId, initialName, onSaved }: { exerciseId?: string; initialName?: string; onSaved?: (id: string) => void }) {
+/** What a lift works: its main muscle, and the ones that help it, half a set each in a programme's week. */
+export function MuscleChips({ muscle, also, onChange }: { muscle: Muscle; also: Muscle[]; onChange: (muscle: Muscle, also: Muscle[]) => void }) {
+  return (
+    <>
+      <div>
+        <div className="label mb-2">Main muscle</div>
+        <Chips
+          value={muscle}
+          options={MUSCLES}
+          onChange={(m) =>
+            onChange(
+              m,
+              also.filter((x) => x !== m),
+            )
+          }
+        />
+      </div>
+      <div>
+        <div className="label mb-2">Also works</div>
+        <div className="flex flex-wrap gap-2">
+          {MUSCLES.filter((m) => m.key !== muscle && m.key !== 'full').map((m) => {
+            const on = also.includes(m.key)
+            return (
+              <button
+                key={m.key}
+                type="button"
+                aria-pressed={on}
+                onClick={() => onChange(muscle, on ? also.filter((x) => x !== m.key) : [...also, m.key])}
+                className={`chip ${on ? 'chip-on' : ''}`}
+              >
+                {m.label}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+    </>
+  )
+}
+
+function ExerciseForm({ initialName, onSaved }: { initialName?: string; onSaved?: (id: string) => void }) {
   const w = useWorld()
   const saveExercise = useStore((s) => s.saveExercise)
-  const editExercise = useStore((s) => s.editExercise)
   const close = useUi((s) => s.close)
   const say = useUi((s) => s.say)
-  const base = exerciseId ? w.exerciseById.get(exerciseId) : undefined
-  const [name, setName] = useState(base?.name ?? initialName ?? '')
-  const [muscle, setMuscle] = useState<Muscle>(base?.muscle ?? 'chest')
+  const [name, setName] = useState(initialName ?? '')
+  const [muscle, setMuscle] = useState<Muscle>('chest')
   // the muscles that help: half a set each in a programme's week
-  const [also, setAlso] = useState<Muscle[]>(base?.secondary ?? [])
-  const [equipment, setEquipment] = useState<Equipment>(base?.equipment ?? 'dumbbell')
-  const [kind, setKind] = useState<ExerciseKind>(base?.kind ?? 'weight')
-  const [lo, setLo] = useState(base?.repRange[0] ?? 8)
-  const [hi, setHi] = useState(base?.repRange[1] ?? 12)
-  const [increment, setInc] = useState(base?.increment || STEP[base?.equipment ?? 'dumbbell'])
-  // a new exercise's step follows its kit until you pick one
-  const [stepPicked, setStepPicked] = useState(!!base)
-  const [pyramid, setPyramid] = useState(!!base?.pyramid)
-  const [notes, setNotes] = useState(base?.notes ?? '')
-  const nameRef = useAutoFocus<HTMLInputElement>(!base)
-  const timed = kind === 'duration'
+  const [also, setAlso] = useState<Muscle[]>([])
+  const [equipment, setEquipment] = useState<Equipment>('dumbbell')
+  const [kind, setKind] = useState<ExerciseKind>('weight')
+  const [increment, setInc] = useState(STEP.dumbbell)
+  // its step follows its kit until you pick one
+  const [stepPicked, setStepPicked] = useState(false)
+  const [notes, setNotes] = useState('')
+  const nameRef = useAutoFocus<HTMLInputElement>()
   const weighted = kind === 'weight' || kind === 'weighted-bodyweight'
-  const clash = !base && w.exercises.some((e) => e.name.toLowerCase() === name.trim().toLowerCase())
+  const clash = w.exercises.some((e) => e.name.toLowerCase() === name.trim().toLowerCase())
   const pickEquipment = (e: Equipment) => {
     setEquipment(e)
     if (!stepPicked) setInc(STEP[e])
   }
 
   const save = () => {
-    const patch: Partial<Exercise> = {
-      name: name.trim(),
-      muscle,
-      secondary: also.filter((m) => m !== muscle),
-      equipment,
-      kind,
-      repRange: [Math.min(lo, hi), Math.max(lo, hi)],
-      targetRpe: base?.targetRpe ?? 8,
-      increment: weighted ? increment : 0,
-      pyramid: (weighted && pyramid) || undefined,
-      notes: notes.trim() || undefined,
-    }
-    if (base) {
-      editExercise(base.id, patch)
-      say(`${patch.name} updated`)
-      close()
-      return
-    }
     const id = `custom-${name
       .trim()
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '')}-${uid().slice(0, 4)}`
-    saveExercise({ id, custom: true, ...(patch as Omit<Exercise, 'id'>) })
-    say(`${patch.name} added`)
+    // the range it starts from, until its sessions say what yours is (`habitsOf`)
+    saveExercise({
+      id,
+      custom: true,
+      name: name.trim(),
+      muscle,
+      secondary: also.filter((m) => m !== muscle),
+      equipment,
+      kind,
+      targetRpe: 8,
+      increment: weighted ? increment : 0,
+      notes: notes.trim() || undefined,
+      repRange: START_RANGE[kind],
+    })
+    say(`${name.trim()} added`)
     close()
     onSaved?.(id)
   }
@@ -138,61 +169,19 @@ function ExerciseForm({ exerciseId, initialName, onSaved }: { exerciseId?: strin
         </div>
       </div>
 
-      <div>
-        <div className="label mb-2">Main muscle</div>
-        <Chips value={muscle} options={MUSCLES} onChange={setMuscle} />
-      </div>
-
-      <div>
-        <div className="label mb-2">Also works</div>
-        <div className="flex flex-wrap gap-2">
-          {MUSCLES.filter((m) => m.key !== muscle && m.key !== 'full').map((m) => {
-            const on = also.includes(m.key)
-            return (
-              <button
-                key={m.key}
-                type="button"
-                aria-pressed={on}
-                onClick={() => setAlso(on ? also.filter((x) => x !== m.key) : [...also, m.key])}
-                className={`chip ${on ? 'chip-on' : ''}`}
-              >
-                {m.label}
-              </button>
-            )
-          })}
-        </div>
-      </div>
+      <MuscleChips
+        muscle={muscle}
+        also={also}
+        onChange={(m, a) => {
+          setMuscle(m)
+          setAlso(a)
+        }}
+      />
 
       <div>
         <div className="label mb-2">Equipment</div>
         <Chips value={equipment} options={EQUIPMENT} onChange={pickEquipment} />
       </div>
-
-      <div>
-        <div className="label mb-2">{timed ? 'Hold for, seconds' : weighted && pyramid ? 'Top set, reps' : 'Rep range'}</div>
-        <div className="grid grid-cols-2 gap-2">
-          <div className="tile py-3">
-            <Stepper label="From" value={lo} onChange={setLo} min={1} max={timed ? 600 : 50} />
-          </div>
-          <div className="tile py-3">
-            <Stepper label="To" value={hi} onChange={setHi} min={1} max={timed ? 600 : 50} />
-          </div>
-        </div>
-      </div>
-
-      {weighted && (
-        <div>
-          <div className="label mb-2">Sets</div>
-          <Chips
-            value={pyramid ? 'pyramid' : 'straight'}
-            options={[
-              { key: 'straight', label: 'Same weight' },
-              { key: 'pyramid', label: 'Reverse pyramid' },
-            ]}
-            onChange={(v) => setPyramid(v === 'pyramid')}
-          />
-        </div>
-      )}
 
       {weighted && (
         <div>
@@ -221,7 +210,7 @@ function ExerciseForm({ exerciseId, initialName, onSaved }: { exerciseId?: strin
       </Field>
 
       <button onClick={save} disabled={!name.trim() || clash} className="btn-primary w-full disabled:opacity-40">
-        {base ? 'Save changes' : 'Add exercise'}
+        Add exercise
       </button>
     </div>
   )

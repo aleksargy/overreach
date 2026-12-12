@@ -1,22 +1,23 @@
-import { ArrowDown, ArrowUp, Check, ChevronRight, Minus, Pencil, Plus, X } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { Plus, X } from 'lucide-react'
+import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { MuscleFigure } from '../../components/charts/MuscleFigure'
-import { IconButton, Screen } from '../../components/ui/Screen'
-import { Sheet } from '../../components/ui/Sheet'
-import { Empty, Section, Segmented, inputCls, plainText, useAutoFocus } from '../../components/ui/bits'
+import { Screen } from '../../components/ui/Screen'
+import { Empty, Section } from '../../components/ui/bits'
 import { useStore } from '../../data/store'
-import type { Exercise, LiftGoal, Programme, ProgrammeRun, Routine, SetEntry } from '../../data/types'
+import type { Exercise, LiftGoal, Programme, ProgrammeRun, SetEntry } from '../../data/types'
 import { useUi } from '../../data/ui'
 import { useWorld, type World } from '../../data/world'
 import { goalDay, goalProgress, isStretch, liftsOf, mainLiftsOf, nudge, suggestGoal } from '../../lib/goals'
-import { doneThisWeek, focusOf, historyFor, musclesOf, nextRoutine, openRun, routinesOf, sessionsByWeek, setText, weekOfRun } from '../../lib/lift'
+import { doneThisWeek, focusOf, historyFor, musclesOf, nextRoutine, openRun, perWeekOf, routinesOf, sessionsByWeek, setText, weekOfRun, type ExerciseSession } from '../../lib/lift'
 import { fmt } from '../../lib/format'
 import { uid } from '../../lib/rng'
-import { MUSCLE_LABEL } from './parts'
+import { AddRow, MUSCLE_LABEL, Sortable, StepBox, TitleField, bodyKgOf } from './parts'
 
 /** a new programme runs this many weeks until you say otherwise */
 export const DEFAULT_WEEKS = 10
+/** the longest a programme can run */
+const MOST_WEEKS = 52
 
 /** Where you are in a programme you're on: "Week 3 of 10", "Week 3" with no end, or "10 weeks done" once they're up. */
 export function programmeWhen(p: Programme, now: Date): string {
@@ -27,43 +28,39 @@ export function programmeWhen(p: Programme, now: Date): string {
   return p.weeks ? `Week ${week} of ${p.weeks}` : `Week ${week}`
 }
 
-/** "3 workouts · 3 a week · 10 weeks" */
+/** A programme you're not on, in a few words: "3 a week · last run Jun–Aug", or "3 workouts · 10 weeks" before it's run. */
 export function programmeMeta(p: Programme, w: World): string {
+  const last = [...p.runs].reverse().find((r) => r.end)
+  if (last) {
+    const from = fmt(last.start, 'MMM')
+    const to = fmt(last.end!, 'MMM')
+    return `${perWeekOf(p, w.routines, w.workouts, w.now)} a week · last run ${from === to ? from : `${from}–${to}`}`
+  }
   const n = routinesOf(p, w.routines).length
-  return [`${n} ${n === 1 ? 'workout' : 'workouts'}`, `${p.perWeek} a week`, p.weeks ? `${p.weeks} weeks` : 'no end'].join(' · ')
+  return [n > 0 && `${n} ${n === 1 ? 'workout' : 'workouts'}`, p.weeks ? `${p.weeks} weeks` : 'no end'].filter(Boolean).join(' · ')
 }
 
 /**
- * This week's sessions against the plan, as short capsules: solid for each one done, faint for each to go. (Not
- * dots: three dots in a corner read as a menu.) `tinted` on the lilac.
+ * This week's sessions against what a week of it usually is, as short capsules: solid for each one done, graphite for
+ * each to go. (Not dots: three dots in a corner read as a menu.)
  */
-export function WeekBars({ p, w, tinted }: { p: Programme; w: World; tinted?: boolean }) {
+export function WeekBars({ p, w }: { p: Programme; w: World }) {
   const done = doneThisWeek(p, w.routines, w.workouts, w.now)
+  const usual = perWeekOf(p, w.routines, w.workouts, w.now)
   return (
-    <span role="img" aria-label={`${done} of ${p.perWeek} this week`} className="flex shrink-0 items-center gap-1">
-      {Array.from({ length: Math.max(done, p.perWeek) }, (_, i) => (
-        <span key={i} className={`h-1.5 w-4 rounded-full ${i >= done ? 'bg-strength/[0.22]' : tinted ? 'bg-strength-head' : 'bg-strength'}`} />
+    <span role="img" aria-label={`${done} of ${usual} this week`} className="flex shrink-0 items-center gap-1">
+      {Array.from({ length: Math.max(done, usual) }, (_, i) => (
+        <span key={i} className={`h-1.5 w-[18px] rounded-full ${i < done ? 'bg-strength' : 'bg-ink-3'}`} />
       ))}
     </span>
   )
 }
 
-/** How far through its weeks a programme you're on is: an 8 px track, this week counted, full once they're up. */
-export function WeeksTrack({ p, now, className = '' }: { p: Programme; now: Date; className?: string }) {
-  const run = openRun(p)
-  if (!run || !p.weeks) return null
-  return (
-    <div className={`h-2 overflow-hidden rounded-full bg-strength/[0.16] ${className}`}>
-      <div className="h-full rounded-full bg-strength" style={{ width: `${Math.min(100, (weekOfRun(run, now) / p.weeks) * 100)}%` }} />
-    </div>
-  )
-}
-
 /**
- * A run of a programme week by week: a column for each week, a capsule for each session it's planned for, solid for
- * each one done; faint for the weeks still to come.
+ * A run of a programme week by week: a column for each week, a capsule for each session a week of it usually is,
+ * solid for each one done; faint for the weeks still to come.
  */
-function RunWeeks({ p, run, w }: { p: Programme; run: ProgrammeRun; w: World }) {
+function RunWeeks({ p, run, w, perWeek }: { p: Programme; run: ProgrammeRun; w: World; perWeek: number }) {
   const counts = sessionsByWeek(p, run, w.routines, w.workouts, w.now)
   // a run that's over is the weeks it ran, not the weeks it was meant to
   const weeks = run.end ? counts.length : Math.max(counts.length, p.weeks ?? 0)
@@ -72,12 +69,12 @@ function RunWeeks({ p, run, w }: { p: Programme; run: ProgrammeRun; w: World }) 
     <div
       role="img"
       aria-label={`${done} ${done === 1 ? 'session' : 'sessions'} in ${counts.length} ${counts.length === 1 ? 'week' : 'weeks'}`}
-      className={`mt-4 flex items-end ${weeks > 16 ? 'gap-0.5' : 'gap-1'}`}
+      className={`mt-4 flex items-end ${weeks > 16 ? 'gap-0.5' : 'gap-1.5'}`}
     >
       {Array.from({ length: weeks }, (_, i) => (
-        <div key={i} className="flex min-w-0 flex-1 flex-col-reverse gap-[3px]">
-          {Array.from({ length: Math.max(p.perWeek, counts[i] ?? 0) }, (_, j) => (
-            <span key={j} className={`h-1.5 rounded-full ${j < (counts[i] ?? 0) ? 'bg-strength' : i < counts.length ? 'bg-strength/[0.22]' : 'bg-strength/[0.08]'}`} />
+        <div key={i} className="flex min-w-0 flex-1 flex-col-reverse gap-1">
+          {Array.from({ length: Math.max(perWeek, counts[i] ?? 0) }, (_, j) => (
+            <span key={j} className={`h-1.5 rounded-full ${j < (counts[i] ?? 0) ? 'bg-strength' : i < counts.length ? 'bg-strength/[0.22]' : 'bg-ink-2'}`} />
           ))}
         </div>
       ))}
@@ -89,8 +86,8 @@ function RunWeeks({ p, run, w }: { p: Programme; run: ProgrammeRun; w: World }) 
  * What a week of a programme works: a body from the front and from behind, each muscle filled by its sets a week,
  * and the sets beside it, the most worked first. A muscle the programme leaves out stays graphite and isn't listed.
  */
-function Muscles({ p, w }: { p: Programme; w: World }) {
-  const week = useMemo(() => musclesOf(p, w.routines, w.exerciseById), [p, w.routines, w.exerciseById])
+function Muscles({ p, w, perWeek }: { p: Programme; w: World; perWeek: number }) {
+  const week = useMemo(() => musclesOf(p, w.routines, w.exerciseById, perWeek), [p, w.routines, w.exerciseById, perWeek])
   const shown = week.list.filter((m) => Math.round(m.sets) > 0)
   if (!shown.length) return null
   const sets = Object.fromEntries(week.list.map((m) => [m.muscle, m.sets]))
@@ -117,16 +114,13 @@ function Muscles({ p, w }: { p: Programme; w: World }) {
 }
 
 /** A set as a goal says it: "82.5 × 6", or "+10 × 6" for weight added to you. */
-const goalText = (ex: Exercise, x: { kg: number; reps: number }) => setText(ex, { id: '', kind: 'working', kg: x.kg, reps: x.reps, done: true } as SetEntry)
+export const goalText = (ex: Exercise, x: { kg: number; reps: number }) => setText(ex, { id: '', kind: 'working', kg: x.kg, reps: x.reps, done: true } as SetEntry)
 
-/**
- * A goal and how it's going: from where it stood to it, your best set since it was set, and a track between them. For
- * a run that's over it's how it went: no pace, there's nothing left to keep pace with.
- */
+/** How a goal ended in a run that's over: from where it stood to it, the best set since, and a track between them. */
 function GoalRow({ g, w, run }: { g: LiftGoal; w: World; run: ProgrammeRun }) {
   const ex = w.exerciseById.get(g.exerciseId)
   if (!ex) return null
-  const at = goalProgress(g, ex, historyFor(ex.id, w.workouts), run, w.now, w.body.find((b) => b.weightKg)?.weightKg)
+  const at = goalProgress(g, ex, historyFor(ex.id, w.workouts), run, w.now, bodyKgOf(w))
   return (
     <div className="py-3">
       <div className="flex items-center gap-3">
@@ -138,13 +132,7 @@ function GoalRow({ g, w, run }: { g: LiftGoal; w: World; run: ProgrammeRun }) {
         </span>
         <span className="flex shrink-0 flex-col items-end gap-1">
           <span className={`num text-[17px] leading-[1.25] ${at.done ? 'text-football' : ''}`}>{goalText(ex, at.now)}</span>
-          {at.done ? (
-            <span className="pill [--p:var(--football)]">Done</span>
-          ) : run.end ? null : at.pace === 'on' ? (
-            <span className="pill [--p:var(--good)]">On pace</span>
-          ) : at.pace === 'behind' ? (
-            <span className="pill [--p:var(--bad)]">Behind</span>
-          ) : null}
+          {at.done && <span className="pill [--p:var(--football)]">Done</span>}
         </span>
       </div>
       <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-strength/[0.16]">
@@ -158,7 +146,7 @@ function GoalRow({ g, w, run }: { g: LiftGoal; w: World; run: ProgrammeRun }) {
  * The runs of a programme that are over, the latest first: when each ran, its weeks as columns of sessions, how many
  * sessions that came to, and how each of its goals ended up.
  */
-function PastRuns({ p, w }: { p: Programme; w: World }) {
+function PastRuns({ p, w, perWeek }: { p: Programme; w: World; perWeek: number }) {
   const over = p.runs.filter((r) => r.end).reverse()
   if (!over.length) return null
   return (
@@ -176,7 +164,7 @@ function PastRuns({ p, w }: { p: Programme; w: World }) {
                   {sessions} {sessions === 1 ? 'session' : 'sessions'}
                 </span>
               </div>
-              <RunWeeks p={p} run={run} w={w} />
+              <RunWeeks p={p} run={run} w={w} perWeek={perWeek} />
               {!!run.goals?.length && (
                 <div className="list mt-2">
                   {run.goals.map((g) => (
@@ -192,117 +180,87 @@ function PastRuns({ p, w }: { p: Programme; w: World }) {
   )
 }
 
-/** Make a programme, three times a week for ten weeks with nothing in it yet, and open it to fill in. */
+/** Make a programme, ten weeks with nothing in it yet, and open it to fill in. */
 export function useNewProgramme() {
   const save = useStore((s) => s.saveProgramme)
   const nav = useNavigate()
   return () => {
     const id = `p-${uid()}`
-    save({ id, name: 'New programme', routineIds: [], perWeek: 3, weeks: DEFAULT_WEEKS, runs: [] })
-    nav(`/lift/programme/${id}?edit=1`)
+    save({ id, name: 'New programme', routineIds: [], weeks: DEFAULT_WEEKS, runs: [] })
+    nav(`/lift/programme/${id}?new=1`)
   }
 }
 
-/** Your programmes: the one you're on first, then the rest, and any workout that's in none of them. */
-export function ProgrammesScreen() {
-  const w = useWorld()
+/**
+ * Your programmes as rows, the latest run first, each with Start, and a new one at the foot. Starting one ends the one
+ * you're on, so with one running it takes a second tap. Started, it's the Lift tab you go to.
+ */
+export function ProgrammeList({ w, except }: { w: World; except?: string }) {
+  const start = useStore((s) => s.startProgramme)
   const create = useNewProgramme()
-  // a programme made and left with nothing in it is tidied away on the way back here
-  useEffect(() => {
-    const { programmes, deleteProgramme } = useStore.getState()
-    for (const p of programmes) if (!p.routineIds.length && !p.runs.length) deleteProgramme(p.id)
-  }, [])
-  const current = w.programme
+  const nav = useNavigate()
+  const [sure, setSure] = useState<string>()
   const last = (p: Programme) => p.runs[p.runs.length - 1]?.start ?? ''
-  const others = w.programmes.filter((p) => p.id !== current?.id && (p.routineIds.length || p.runs.length)).sort((a, b) => last(b).localeCompare(last(a)))
-  const loose = w.routines.filter((r) => r.items.length && !w.programmes.some((p) => p.routineIds.includes(r.id)))
+  const list = w.programmes.filter((p) => p.id !== except && (p.routineIds.length || p.runs.length)).sort((a, b) => last(b).localeCompare(last(a)))
   return (
-    <Screen
-      title="Programmes"
-      back
-      actions={
-        <IconButton label="New programme" onClick={create} active>
-          <Plus size={18} strokeWidth={2.2} />
-        </IconButton>
-      }
-    >
-      {current && <Running w={w} p={current} />}
-      {others.length > 0 && (
-        <Section>
-          <div className="list -my-1">
-            {others.map((p) => (
-              <Link key={p.id} to={`/lift/programme/${p.id}`} className="flex items-center gap-3 py-3 transition-colors duration-150 active:bg-ink-2">
-                <span className="min-w-0 flex-1">
+    <>
+      {list.length > 0 && (
+        <div className="list -mt-1">
+          {list.map((p) => {
+            const on = w.programme?.id === p.id
+            const asked = sure === p.id
+            return (
+              <div key={p.id} className="flex items-center gap-3 py-3">
+                <Link to={`/lift/programme/${p.id}`} className="press min-w-0 flex-1">
                   <span className="block truncate text-[15px] font-bold leading-5">{p.name}</span>
-                  <span className="meta block truncate">{programmeMeta(p, w)}</span>
-                </span>
-                <ChevronRight size={16} strokeWidth={2} className="shrink-0 text-fg-4" />
-              </Link>
-            ))}
-          </div>
-        </Section>
-      )}
-      {loose.length > 0 && (
-        <Section title="Not in a programme">
-          <div className="flex flex-wrap gap-2">
-            {loose.map((r) => (
-              <Link key={r.id} to={`/lift/workout/${r.id}`} className="chip px-3.5 text-[14px]">
-                {r.name}
-              </Link>
-            ))}
-          </div>
-        </Section>
-      )}
-      {!current && !others.length && (
-        <div className="mt-2.5">
-          <Empty
-            title="No programmes yet"
-            action={
-              <button onClick={create} className="btn-primary mt-3 w-full">
-                New programme
-              </button>
-            }
-          />
+                  <span className="meta block truncate">{on ? programmeWhen(p, w.now) : programmeMeta(p, w)}</span>
+                </Link>
+                {on ? (
+                  <span className="pill [--p:var(--strength)]">On it</span>
+                ) : (
+                  p.routineIds.length > 0 && (
+                    <button
+                      onClick={() => {
+                        if (w.programme && !asked) return setSure(p.id)
+                        start(p)
+                        nav('/lift')
+                      }}
+                      className={`chip h-9 shrink-0 px-4 text-[13.5px] font-bold ${asked ? '!bg-bad !text-ink-0' : 'text-fg'}`}
+                    >
+                      {asked ? 'Tap again' : 'Start'}
+                    </button>
+                  )
+                )}
+              </div>
+            )
+          })}
         </div>
       )}
-    </Screen>
-  )
-}
-
-/** The programme you're on, on the lilac: its week, this week's sessions, and how far through its weeks it is. */
-function Running({ w, p }: { w: World; p: Programme }) {
-  return (
-    <Link to={`/lift/programme/${p.id}`} className="hero press flex flex-col gap-1 bg-strength-tint">
-      <div className="flex items-center justify-between gap-3 text-strength-label">
-        <span className="text-[13px] font-bold">{programmeWhen(p, w.now)}</span>
-        <WeekBars p={p} w={w} tinted />
-      </div>
-      <span className="display mt-1 text-balance text-[44px] font-extrabold leading-none tracking-[-0.035em] text-strength-head">{p.name}</span>
-      <span className="text-[13px] text-strength-head/80">{programmeMeta(p, w)}</span>
-      <WeeksTrack p={p} now={w.now} className="mt-3" />
-    </Link>
+      <AddRow onClick={create} className={`-mb-1.5 ${list.length ? 'border-t border-ink-2' : '-mt-1'}`}>
+        New programme
+      </AddRow>
+    </>
   )
 }
 
 /**
- * One programme: where you are in it and its workouts, with Start (or Run again) underneath when you're not on it.
- * Edit turns it into its name, how often, how long, and its workouts in order.
+ * One programme, changed where you see it: its name, its weeks so far, the goals for the run you're on (moved a step
+ * at a time), its workouts in order (hold one by its handle to move it) and how many weeks it runs, what a week of it
+ * works, the runs before, and your other programmes. How often a week it comes round isn't set: it's what your weeks
+ * of it have been (`perWeekOf`).
  */
 export function ProgrammeScreen() {
   const { id } = useParams()
-  const [params, setParams] = useSearchParams()
+  const [params] = useSearchParams()
   const w = useWorld()
   const nav = useNavigate()
   const save = useStore((s) => s.saveProgramme)
   const remove = useStore((s) => s.deleteProgramme)
   const start = useStore((s) => s.startProgramme)
   const stop = useStore((s) => s.stopProgramme)
-  const open = useUi((s) => s.open)
   const say = useUi((s) => s.say)
   const [sure, setSure] = useState<'stop' | 'delete' | null>(null)
   const p = w.programmes.find((x) => x.id === id)
-  // a new programme opens on its name, ready to type over
-  const nameRef = useAutoFocus<HTMLInputElement>(params.get('edit') === '1' && !!p && !p.routineIds.length && !p.runs.length)
   if (!p) {
     return (
       <Screen title="Programme" back>
@@ -310,382 +268,280 @@ export function ProgrammeScreen() {
       </Screen>
     )
   }
-  const editing = params.get('edit') === '1'
-  const setEditing = (v: boolean) => {
-    if (!v && !p.name.trim()) save({ ...p, name: 'Programme' })
-    setSure(null)
-    setParams(v ? { edit: '1' } : {}, { replace: true })
-  }
-  // the programme as it stands now, not as it stood when a sheet was opened over it
+  // the programme as it stands now, not as it stood when this was drawn
   const latest = () => useStore.getState().programmes.find((x) => x.id === p.id) ?? p
   const change = (patch: Partial<Programme>) => save({ ...latest(), ...patch })
-  const workouts = routinesOf(p, w.routines)
-  // the list as it is, in its order: a workout deleted since drops out of it here
-  const setWorkouts = (fn: (list: Routine[]) => Routine[]) => change({ routineIds: fn(routinesOf(latest(), useStore.getState().routines.concat(w.routines))).map((r) => r.id) })
-  const move = (i: number, d: -1 | 1) =>
-    setWorkouts((list) => {
-      const j = i + d
-      if (j < 0 || j >= list.length) return list
-      const out = [...list]
-      ;[out[i], out[j]] = [out[j], out[i]]
-      return out
-    })
-  const add = () => open({ type: 'pickRoutine', exclude: workouts.map((r) => r.id), onPick: (rid) => change({ routineIds: [...latest().routineIds, rid] }) })
   const running = w.programme?.id === p.id
   const run = openRun(p)
   const over = !!run && !!p.weeks && weekOfRun(run, w.now) > p.weeks
-  const next = running ? nextRoutine(w.routines, w.workouts, p) : undefined
-  const ready = workouts.some((r) => r.items.length)
-  // on sample data the sample lifter's programme shows too: that one isn't yours to delete
+  const ready = routinesOf(p, w.routines).some((r) => r.items.length)
+  // on sample data the sample lifter's programme shows too: changed, it's yours, but theirs isn't yours to delete
   const mine = useStore.getState().programmes.some((x) => x.id === p.id)
-  const shown = p.weeks ?? DEFAULT_WEEKS
-  const goals = run?.goals ?? []
-  const setGoals = () => open({ type: 'goals', programmeId: p.id })
+  const perWeek = perWeekOf(p, w.routines, w.workouts, w.now)
+  // a new length moves the day the run's goals are for with it
+  const setWeeks = (weeks: number) => {
+    const now = latest()
+    const open = openRun(now)
+    const next = { ...now, weeks }
+    save(open?.goals?.length ? { ...next, runs: next.runs.map((r) => (r === open ? { ...r, goals: r.goals!.map((g) => ({ ...g, by: goalDay(next, r, w.now) })) } : r)) } : next)
+  }
 
   return (
-    <Screen
-      title={p.name || 'Programme'}
-      back
-      bare
-      actions={
-        <IconButton label={editing ? 'Done' : 'Edit programme'} onClick={() => setEditing(!editing)} active={editing}>
-          {editing ? <Check size={17} strokeWidth={2.25} /> : <Pencil size={15} />}
-        </IconButton>
-      }
-    >
-      {editing ? (
-        <>
-          {/* no "Name" label: iOS offers your contact card to anything called that */}
-          <input
-            ref={nameRef}
-            value={p.name}
-            onChange={(e) => change({ name: e.target.value })}
-            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-            aria-label="Programme"
-            placeholder="Full body, Upper/lower…"
-            maxLength={32}
-            enterKeyHint="done"
-            autoCapitalize="sentences"
-            {...plainText}
-            className={`${inputCls} mt-2`}
-            // a new programme's stand-in name is selected, so typing replaces it
-            onFocus={(e) => !p.routineIds.length && !p.runs.length && e.currentTarget.select()}
-          />
-          <div className="label mb-2 mt-6">Times a week</div>
-          <Segmented value={p.perWeek} options={[2, 3, 4, 5, 6].map((n) => ({ value: n, label: String(n) }))} onChange={(perWeek) => change({ perWeek })} />
-          <div className="label mb-2 mt-6">Length</div>
-          <div className="flex items-center gap-2.5">
-            <button aria-label="A week shorter" disabled={shown <= 1} onClick={() => change({ weeks: shown - 1 })} className="round h-9 w-9 text-fg-2 disabled:opacity-30">
-              <Minus size={15} />
-            </button>
-            <span className={`num w-7 text-center text-[20px] ${p.weeks ? '' : 'text-fg-4'}`}>{shown}</span>
-            <button aria-label="A week longer" disabled={shown >= 52} onClick={() => change({ weeks: shown + 1 })} className="round h-9 w-9 text-fg-2 disabled:opacity-30">
-              <Plus size={15} />
-            </button>
-            <span className={`meta ${p.weeks ? '' : 'text-fg-4'}`}>weeks</span>
-            <button aria-pressed={!p.weeks} onClick={() => change({ weeks: p.weeks ? undefined : DEFAULT_WEEKS })} className={`chip ml-auto h-9 ${p.weeks ? '' : 'chip-on'}`}>
-              No end
-            </button>
-          </div>
-          <div className="label mb-1 mt-6">Workouts</div>
-          <div className="list">
-            {workouts.map((r, i) => (
-              <div key={r.id} className="flex items-center gap-1 py-3">
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[16px] font-semibold">{r.name}</span>
-                  {r.items.length > 0 && <span className="meta block truncate">{focusOf(r, w.exerciseById)}</span>}
-                </span>
-                <button
-                  aria-label={`Move ${r.name} up`}
-                  disabled={i === 0}
-                  onClick={() => move(i, -1)}
-                  className="press grid h-8 w-8 place-items-center text-fg-3 disabled:opacity-25"
-                >
-                  <ArrowUp size={16} />
-                </button>
-                <button
-                  aria-label={`Move ${r.name} down`}
-                  disabled={i === workouts.length - 1}
-                  onClick={() => move(i, 1)}
-                  className="press grid h-8 w-8 place-items-center text-fg-3 disabled:opacity-25"
-                >
-                  <ArrowDown size={16} />
-                </button>
-                <button
-                  aria-label={`Take ${r.name} out`}
-                  onClick={() => setWorkouts((list) => list.filter((_, k) => k !== i))}
-                  className="press -mr-2 grid h-8 w-8 place-items-center text-fg-3"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-            ))}
-          </div>
-          <button onClick={add} className="btn-ghost mt-4 w-full">
-            <Plus size={18} /> Add workouts
-          </button>
-          {mine && (
-            <button
-              onClick={() => {
-                if (sure !== 'delete') return setSure('delete')
-                remove(p.id)
-                say(`${p.name || 'Programme'} deleted`)
-                nav('/lift/programmes', { replace: true })
-              }}
-              className={`press mt-3 h-12 w-full rounded-full text-[14.5px] font-semibold ${sure === 'delete' ? 'bg-bad text-ink-0' : 'text-fg-3'}`}
-            >
-              {sure === 'delete' ? 'Tap again to delete it' : 'Delete programme'}
-            </button>
-          )}
-        </>
+    <Screen title={p.name || 'Programme'} back bare>
+      <div className="label">{running ? programmeWhen(p, w.now) : programmeMeta(p, w)}</div>
+      <TitleField value={p.name} onChange={(name) => change({ name })} label="Programme" fresh={params.get('new') === '1'} />
+      {running && run && <RunWeeks p={p} run={run} w={w} perWeek={perWeek} />}
+      {running && run && <Goals p={p} run={run} w={w} />}
+      <Workouts p={p} w={w} running={running} change={change} latest={latest} setWeeks={setWeeks} />
+      {ready && <Muscles p={p} w={w} perWeek={perWeek} />}
+      <PastRuns p={p} w={w} perWeek={perWeek} />
+      <Section title="Other programmes">
+        <ProgrammeList w={w} except={p.id} />
+      </Section>
+      {ready && (!running || over) && (
+        <button
+          onClick={() => {
+            start(p)
+            nav('/lift')
+          }}
+          className="btn-primary mt-5 w-full"
+        >
+          {p.runs.length ? 'Run again' : 'Start programme'}
+        </button>
+      )}
+      {running ? (
+        <button
+          onClick={() => {
+            if (sure !== 'stop') return setSure('stop')
+            stop(p)
+            setSure(null)
+          }}
+          className={`press mt-2 h-11 w-full rounded-full text-[14px] font-semibold ${sure === 'stop' ? 'bg-bad text-ink-0' : 'text-fg-3'}`}
+        >
+          {sure === 'stop' ? 'Tap again to stop it' : 'Stop programme'}
+        </button>
       ) : (
-        <>
-          <div className="flex items-center justify-between gap-3">
-            <div className="label">{running ? programmeWhen(p, w.now) : programmeMeta(p, w)}</div>
-            {running && <WeekBars p={p} w={w} />}
-          </div>
-          <h1 className="t-page mt-0.5 text-balance">{p.name}</h1>
-          {running && run && <RunWeeks p={p} run={run} w={w} />}
-          {running &&
-            run &&
-            (goals.length ? (
-              <Section
-                title="Goals"
-                action={
-                  <button onClick={setGoals} className="link">
-                    Edit
-                  </button>
-                }
-                className="!mt-6"
-              >
-                <div className="list -my-1">
-                  {goals.map((g) => (
-                    <GoalRow key={g.exerciseId} g={g} w={w} run={run} />
-                  ))}
-                </div>
-              </Section>
-            ) : (
-              ready && (
-                <button onClick={setGoals} className="btn-ghost mt-6 w-full">
-                  Set goals
-                </button>
-              )
-            ))}
-          {workouts.length ? (
-            <div className="tile list mt-6 py-1">
-              {workouts.map((r) => (
-                <Link key={r.id} to={`/lift/workout/${r.id}`} className="flex items-center gap-3 py-3 transition-colors duration-150 active:bg-ink-2">
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-2">
-                      <span className="truncate text-[15px] font-bold leading-5">{r.name}</span>
-                      {next?.id === r.id && <span className="pill shrink-0 [--p:var(--strength)]">Next</span>}
-                    </span>
-                    {r.items.length > 0 && <span className="meta block truncate">{focusOf(r, w.exerciseById)}</span>}
-                  </span>
-                  <ChevronRight size={16} strokeWidth={2} className="shrink-0 text-fg-4" />
-                </Link>
-              ))}
-            </div>
-          ) : (
-            <div className="mt-6">
-              <Empty
-                title="Nothing in it yet"
-                action={
-                  <button onClick={() => setEditing(true)} className="btn-primary mt-3 w-full">
-                    Add workouts
-                  </button>
-                }
-              />
-            </div>
-          )}
-          {ready && <Muscles p={p} w={w} />}
-          <PastRuns p={p} w={w} />
-          {ready && (!running || over) && (
-            <button
-              onClick={() => {
-                start(p)
-                nav('/lift')
-              }}
-              className="btn-primary mt-6 w-full"
-            >
-              {p.runs.length ? 'Run again' : 'Start programme'}
-            </button>
-          )}
-          {running && (
-            <button
-              onClick={() => {
-                if (sure !== 'stop') return setSure('stop')
-                stop(p)
-                setSure(null)
-              }}
-              className={`press mt-3 h-12 w-full rounded-full text-[14.5px] font-semibold ${sure === 'stop' ? 'bg-bad text-ink-0' : 'text-fg-3'}`}
-            >
-              {sure === 'stop' ? 'Tap again to stop it' : 'Stop programme'}
-            </button>
-          )}
-        </>
+        mine && (
+          <button
+            onClick={() => {
+              if (sure !== 'delete') return setSure('delete')
+              remove(p.id)
+              say(`${p.name || 'Programme'} deleted`)
+              nav(-1)
+            }}
+            className={`press mt-2 h-11 w-full rounded-full text-[14px] font-semibold ${sure === 'delete' ? 'bg-bad text-ink-0' : 'text-fg-3'}`}
+          >
+            {sure === 'delete' ? 'Tap again to delete it' : 'Delete programme'}
+          </button>
+        )
       )}
     </Screen>
   )
 }
 
 /**
- * Goals for the run of a programme you're on: every lift in it with weight on it and a session to go from, each
- * workout's first suggested the first time. Tick one to suggest it, move it a step either way, then save.
+ * The goals for the run you're on, changed here and only here: each a step heavier or lighter, never down to where
+ * the lift stood, taken off with its ×, and one more from a lift in the programme with a session to go from,
+ * suggested for you (each workout's first lift offered first). A goal that needs more than the lift's been doing is a
+ * stretch.
  */
-export function GoalsSheet() {
-  const sheet = useUi((s) => s.sheet)
-  const close = useUi((s) => s.close)
-  const open = sheet?.type === 'goals'
+function Goals({ p, run, w }: { p: Programme; run: ProgrammeRun; w: World }) {
+  const save = useStore((s) => s.setGoals)
+  const [adding, setAdding] = useState(false)
+  const bodyKg = bodyKgOf(w)
+  const goals = run.goals ?? []
+  const by = goalDay(p, run, w.now)
+  const lifts = useMemo(() => {
+    const main = mainLiftsOf(p, w.routines, w.exerciseById)
+    return liftsOf(p, w.routines, w.exerciseById)
+      .map((ex) => ({ ex, history: historyFor(ex.id, w.workouts), main: main.includes(ex) }))
+      .filter((l) => l.history.length)
+      .sort((a, b) => Number(b.main) - Number(a.main))
+  }, [p, w])
+  const free = lifts.filter((l) => !goals.some((g) => g.exerciseId === l.ex.id))
+  if (!goals.length && !free.length) return null
+  const put = (list: LiftGoal[]) => save(p, list)
+  const historyOf = (id: string) => lifts.find((l) => l.ex.id === id)?.history ?? []
   return (
-    <Sheet open={open} onClose={close} title="Goals">
-      {open && <GoalsForm programmeId={sheet.programmeId} />}
-    </Sheet>
+    <section className="tile mt-4 pb-1">
+      <h2 className="t-section">Goals · by {fmt(by, 'EEE d MMM')}</h2>
+      {goals.length > 0 && (
+        <div className="list mt-1">
+          {goals.map((g) => {
+            const ex = w.exerciseById.get(g.exerciseId)
+            return (
+              ex && (
+                <GoalEdit
+                  key={g.exerciseId}
+                  g={g}
+                  ex={ex}
+                  history={historyOf(ex.id)}
+                  bodyKg={bodyKg}
+                  onChange={(x) => put(goals.map((y) => (y.exerciseId === x.exerciseId ? x : y)))}
+                  onRemove={() => put(goals.filter((y) => y.exerciseId !== g.exerciseId))}
+                />
+              )
+            )
+          })}
+        </div>
+      )}
+      {free.length > 0 && (
+        <AddRow onClick={() => setAdding(!adding)} open={adding} className={goals.length ? 'border-t border-ink-2' : 'mt-1'}>
+          Add a goal
+        </AddRow>
+      )}
+      {adding && free.length > 0 && (
+        <div className="flex flex-wrap gap-2 pb-3">
+          {free.map(({ ex, history }) => (
+            <button
+              key={ex.id}
+              onClick={() => {
+                const g = suggestGoal(ex, history, { now: w.now, by, bodyKg })
+                if (g) put([...goals, g])
+                if (free.length === 1) setAdding(false)
+              }}
+              className="chip"
+            >
+              {ex.name}
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
   )
 }
 
-function GoalsForm({ programmeId }: { programmeId: string }) {
-  const w = useWorld()
-  const save = useStore((s) => s.setGoals)
-  const close = useUi((s) => s.close)
-  const p = w.programmes.find((x) => x.id === programmeId)
-  const run = p && openRun(p)
-  const bodyKg = w.body.find((b) => b.weightKg)?.weightKg
-  // the lifts a goal can go on: with weight on them, and done at least once to go from
-  const lifts = useMemo(
-    () => (p ? liftsOf(p, w.routines, w.exerciseById).map((ex) => ({ ex, history: historyFor(ex.id, w.workouts) })) : []).filter((l) => l.history.length),
-    [p, w],
-  )
-  const by = p && run ? goalDay(p, run, w.now) : ''
-  const suggest = (ex: Exercise) => suggestGoal(ex, lifts.find((l) => l.ex.id === ex.id)?.history ?? [], { now: w.now, by, bodyKg })
-  // what's saved, or the first time each workout's first lift, suggested
-  const [draft, setDraft] = useState<Map<string, LiftGoal>>(() => {
-    if (run?.goals?.length) return new Map(run.goals.map((g) => [g.exerciseId, g]))
-    return new Map((p ? mainLiftsOf(p, w.routines, w.exerciseById) : []).flatMap((ex) => (suggest(ex) ? [[ex.id, suggest(ex)!] as const] : [])))
-  })
-  if (!p || !run) return null
-  const put = (id: string, g?: LiftGoal) =>
-    setDraft((d) => {
-      const out = new Map(d)
-      if (g) out.set(id, g)
-      else out.delete(id)
-      return out
-    })
+function GoalEdit({
+  g,
+  ex,
+  history,
+  bodyKg,
+  onChange,
+  onRemove,
+}: {
+  g: LiftGoal
+  ex: Exercise
+  history: ExerciseSession[]
+  bodyKg?: number
+  onChange: (g: LiftGoal) => void
+  onRemove: () => void
+}) {
+  const lighter = nudge(g, ex, -1, bodyKg)
   return (
-    <div className="pb-2">
-      <div className="list">
-        {lifts.map(({ ex, history }) => {
-          const g = draft.get(ex.id)
-          return (
-            <div key={ex.id} className="py-3">
-              <button onClick={() => put(ex.id, g ? undefined : suggest(ex))} aria-pressed={!!g} className="press flex w-full items-center gap-3 text-left">
-                <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full ${g ? 'bg-strength text-ink-0' : 'border-[1.5px] border-line-2'}`}>
-                  {g && <Check size={14} strokeWidth={2.75} />}
-                </span>
-                <span className={`min-w-0 flex-1 truncate text-[16px] font-semibold ${g ? '' : 'text-fg-3'}`}>{ex.name}</span>
-                {g && isStretch(g, ex, history, bodyKg) && <span className="pill shrink-0 [--p:var(--strength)]">Stretch</span>}
-              </button>
-              {g && (
-                <div className="mt-2 flex items-center gap-2 pl-9">
-                  <span className="meta min-w-0 flex-1 truncate">from {goalText(ex, g.from)}</span>
-                  <button aria-label={`${ex.name} goal a step lighter`} onClick={() => put(ex.id, nudge(g, ex, -1, bodyKg))} className="round h-9 w-9 text-fg-2">
-                    <Minus size={15} />
-                  </button>
-                  <span className="num min-w-[84px] text-center text-[17px] tabular-nums">{goalText(ex, g)}</span>
-                  <button aria-label={`${ex.name} goal a step heavier`} onClick={() => put(ex.id, nudge(g, ex, 1, bodyKg))} className="round h-9 w-9 text-fg-2">
-                    <Plus size={15} />
-                  </button>
-                </div>
-              )}
-            </div>
-          )
-        })}
-      </div>
-      <button
-        onClick={() => {
-          save(
-            p,
-            lifts.flatMap((l) => draft.get(l.ex.id) ?? []),
-          )
-          close()
-        }}
-        className="btn-primary mt-5 w-full"
-      >
-        Save goals
+    <div className="flex items-center gap-2 py-3">
+      <Link to={`/lift/exercise/${ex.id}`} className="press min-w-0 flex-1">
+        <span className="block truncate text-[15px] font-bold leading-5">{ex.name}</span>
+        <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] leading-[18px] text-fg-3">
+          <span className="truncate">from {goalText(ex, g.from)}</span>
+          {isStretch(g, ex, history, bodyKg) && <span className="pill py-0 leading-[18px] [--p:var(--strength)]">Stretch</span>}
+        </span>
+      </Link>
+      <StepBox
+        wide
+        value={goalText(ex, g)}
+        less={`${ex.name} goal a step lighter`}
+        more={`${ex.name} goal a step heavier`}
+        onLess={lighter === g ? undefined : () => onChange(lighter)}
+        onMore={() => onChange(nudge(g, ex, 1, bodyKg))}
+      />
+      <button aria-label={`No goal for ${ex.name}`} onClick={onRemove} className="press -mr-1.5 grid h-9 w-7 shrink-0 place-items-center text-fg-3">
+        <X size={15} strokeWidth={2.2} />
       </button>
     </div>
   )
 }
 
-/** Add workouts to a programme: yours that aren't in it yet, or a new one, made and opened to fill in. */
-export function PickRoutineSheet() {
-  const sheet = useUi((s) => s.sheet)
-  const close = useUi((s) => s.close)
-  const open = sheet?.type === 'pickRoutine'
-  return (
-    <Sheet
-      open={open}
-      onClose={close}
-      title="Add workouts"
-      footer={
-        <button onClick={close} className="btn-primary w-full">
-          Done
-        </button>
-      }
-    >
-      {open && <RoutinePicker onPick={sheet.onPick} exclude={sheet.exclude} />}
-    </Sheet>
-  )
-}
-
-function RoutinePicker({ onPick, exclude }: { onPick: (id: string) => void; exclude: string[] }) {
-  const w = useWorld()
-  const close = useUi((s) => s.close)
-  const save = useStore((s) => s.saveRoutine)
+/**
+ * A programme's workouts in the order they come round: hold one by its handle to move it, its × takes it out (it
+ * stays saved), and Add workout puts in one of yours or a new one. Its length sits under them.
+ */
+function Workouts({
+  p,
+  w,
+  running,
+  change,
+  latest,
+  setWeeks,
+}: {
+  p: Programme
+  w: World
+  running: boolean
+  change: (patch: Partial<Programme>) => void
+  latest: () => Programme
+  setWeeks: (weeks: number) => void
+}) {
+  const saveRoutine = useStore((s) => s.saveRoutine)
   const nav = useNavigate()
-  // what's gone in while the sheet has been open, so each is ticked and can't go in twice
-  const [added, setAdded] = useState<string[]>([])
-  const list = w.routines.filter((r) => r.items.length && !exclude.includes(r.id))
+  const [adding, setAdding] = useState(false)
+  const list = routinesOf(p, w.routines)
+  const next = running ? nextRoutine(w.routines, w.workouts, p) : undefined
+  const others = w.routines.filter((r) => r.items.length && !p.routineIds.includes(r.id))
   const fresh = () => {
     const id = `r-${uid()}`
-    save({ id, name: 'New workout', focus: '', items: [] })
-    onPick(id)
-    close()
-    nav(`/lift/workout/${id}?edit=1`)
+    saveRoutine({ id, name: 'New workout', focus: '', items: [] })
+    change({ routineIds: [...latest().routineIds, id] })
+    nav(`/lift/workout/${id}?new=1`)
   }
+  const weeks = p.weeks ?? DEFAULT_WEEKS
   return (
-    <div>
-      <button onClick={fresh} className="chip h-11 w-full justify-center">
-        <Plus size={16} /> New workout
-      </button>
-      <div className="mt-1">
-        {list.map((r) => {
-          const done = added.includes(r.id)
-          return (
-            <button
-              key={r.id}
-              disabled={done}
-              onClick={() => {
-                onPick(r.id)
-                setAdded((x) => [...x, r.id])
-              }}
-              className="press flex w-full items-center gap-3 border-b border-ink-3 py-3 text-left"
-            >
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[16px] font-semibold">{r.name}</span>
-                <span className="meta block truncate">{focusOf(r, w.exerciseById)}</span>
-              </span>
-              {done ? (
-                <span className="grid h-7 w-7 place-items-center rounded-full bg-strength text-ink-0">
-                  <Check size={15} strokeWidth={2.75} />
+    <section className="tile mt-2.5 pb-0">
+      <h2 className="t-section mb-1">Workouts</h2>
+      <Sortable
+        items={list}
+        keyOf={(r) => r.id}
+        label={(r) => r.name}
+        onOrder={(l) => change({ routineIds: l.map((r) => r.id) })}
+        row={(r, at, handle) => (
+          <>
+            <div className="flex items-center gap-3 py-3">
+              {handle}
+              <Link to={`/lift/workout/${r.id}`} className="press min-w-0 flex-1">
+                <span className="flex items-center gap-2">
+                  <span className="truncate text-[15px] font-bold leading-5">{r.name}</span>
+                  {next?.id === r.id && <span className="pill shrink-0 [--p:var(--strength)]">Next</span>}
                 </span>
-              ) : (
-                <Plus size={18} className="text-fg-3" />
-              )}
+                {r.items.length > 0 && <span className="meta block truncate">{focusOf(r, w.exerciseById)}</span>}
+              </Link>
+              <button
+                aria-label={`Take ${r.name} out of ${p.name}`}
+                onClick={() => change({ routineIds: latest().routineIds.filter((x) => x !== r.id) })}
+                className="press -mr-1.5 grid h-9 w-7 shrink-0 place-items-center text-fg-3"
+              >
+                <X size={15} strokeWidth={2.2} />
+              </button>
+            </div>
+            {!at.last && <div className="h-px bg-ink-2" />}
+          </>
+        )}
+      />
+      <AddRow onClick={() => (others.length ? setAdding(!adding) : fresh())} open={adding} className={list.length ? 'border-t border-ink-2' : ''}>
+        Add workout
+      </AddRow>
+      {adding && (
+        <div className="flex flex-wrap gap-2 pb-3">
+          {others.map((r) => (
+            <button key={r.id} onClick={() => change({ routineIds: [...latest().routineIds, r.id] })} className="chip">
+              {r.name}
             </button>
-          )
-        })}
+          ))}
+          <button onClick={fresh} className="chip border-[1.5px] border-dashed border-line-2 !bg-transparent text-fg-3">
+            <Plus size={14} strokeWidth={2.2} /> New workout
+          </button>
+        </div>
+      )}
+      <div className="flex items-center justify-between gap-3 border-t border-ink-2 py-2.5">
+        <h3 className="t-name">Length</h3>
+        <span className="flex items-center gap-2">
+          <StepBox
+            value={weeks}
+            less="A week shorter"
+            more="A week longer"
+            onLess={weeks > 1 ? () => setWeeks(weeks - 1) : undefined}
+            onMore={weeks < MOST_WEEKS ? () => setWeeks(weeks + 1) : undefined}
+          />
+          <span className="label">weeks</span>
+        </span>
       </div>
-    </div>
+    </section>
   )
 }

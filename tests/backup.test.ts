@@ -48,7 +48,7 @@ test('folding in a saved copy keeps the phone’s version and never brings back 
 })
 
 test('a programme of your own counts as data, and comes back in by id with the phone’s version kept', () => {
-  const full: Programme = { id: 'p-full', name: 'Full body', routineIds: ['r-a'], perWeek: 3, weeks: 10, runs: [{ start: '2026-11-16' }] }
+  const full: Programme = { id: 'p-full', name: 'Full body', routineIds: ['r-a'], weeks: 10, runs: [{ start: '2026-11-16' }] }
   assert.equal(hasContent(phone({ programmes: [full] })), true)
   const out = merge(phone({ programmes: [{ ...full, weeks: 12 }] }), { programmes: [full, { ...full, id: 'p-split', name: 'Upper/lower' }] })
   assert.deepEqual(

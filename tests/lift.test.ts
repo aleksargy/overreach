@@ -15,13 +15,16 @@ import {
   doneWith,
   dropFor,
   dropsBySet,
+  fallOf,
   focusOf,
   gainText,
+  habitsOf,
   historyFor,
   liftSummary,
   musclesOf,
   nextRoutine,
   openRun,
+  perWeekOf,
   planFor,
   pyramidStep,
   sessionsByWeek,
@@ -41,6 +44,7 @@ import {
   type TargetOptions,
   weekOfRun,
   withEquipment,
+  withHabits,
   withoutTries,
 } from '../src/lib/lift'
 
@@ -213,9 +217,9 @@ test('a lift done twice in a week moves on from the better session, and backing 
 test('a programme: Next up only from its workouts, its weeks Monday to Sunday, and its sessions this week', () => {
   const r = (id: string, name: string): Routine => ({ id, name, focus: '', items: [{ exerciseId: bench.id, sets: 3 }] })
   const routines = [r('a', 'Upper A'), r('b', 'Lower'), r('fa', 'Full body A'), r('fb', 'Full body B')]
-  const split: Programme = { id: 'p0', name: 'Upper/lower', routineIds: ['a', 'b'], perWeek: 4, runs: [{ start: '2026-08-03', end: '2026-10-19' }] }
+  const split: Programme = { id: 'p0', name: 'Upper/lower', routineIds: ['a', 'b'], runs: [{ start: '2026-08-03', end: '2026-10-19' }] }
   // started Monday 19 October, so Sunday 1 November ends its second week
-  const full: Programme = { id: 'p1', name: 'Full body', routineIds: ['fa', 'fb'], perWeek: 3, weeks: 10, runs: [{ start: '2026-10-19' }] }
+  const full: Programme = { id: 'p1', name: 'Full body', routineIds: ['fa', 'fb'], weeks: 10, runs: [{ start: '2026-10-19' }] }
   assert.equal(currentProgramme([split, full])?.id, 'p1')
   assert.equal(openRun(split), undefined)
   const sunday = new Date(2026, 10, 1, 12)
@@ -232,14 +236,34 @@ test('a programme: Next up only from its workouts, its weeks Monday to Sunday, a
   assert.equal(nextRoutine([...routines.slice(0, 2), { ...routines[2], items: [] }, { ...routines[3], items: [] }], done, full)?.id, 'a')
 })
 
+test('a programme’s sessions a week aren’t set: they’re what its whole weeks have been', () => {
+  const r = (id: string, items = 1): Routine => ({ id, name: id, focus: '', items: Array.from({ length: items }, () => ({ exerciseId: bench.id, sets: 3 })) })
+  const routines = [r('A'), r('B'), r('C'), r('D', 0)]
+  // started Monday 5 October; Sunday 1 November is the last day of its fourth week, which isn't over yet
+  const p: Programme = { id: 'p', name: 'P', routineIds: ['A', 'B', 'C', 'D'], weeks: 10, runs: [{ start: '2026-10-05' }] }
+  const sunday = new Date(2026, 10, 1, 12)
+  const on = (...days: number[]) => days.map((d) => session(bench, 32 - d, three(60, 8), 'A', 'A'))
+  // no whole week yet: each workout with something in it, once a week
+  assert.equal(perWeekOf(p, routines, on(6, 8), new Date(2026, 9, 9, 12)), 3)
+  // weeks of 2, 4 and 4, and this week's one so far not counted: the middle of them
+  assert.equal(perWeekOf(p, routines, on(6, 8, 12, 13, 15, 17, 19, 20, 22, 24, 27), sunday), 4)
+  // a week with nothing in it is a week off, not the plan: 2, then none, then 3
+  assert.equal(perWeekOf(p, routines, on(6, 8, 20, 22, 24), sunday), 3)
+  // a run started on a Thursday hasn't had its first week whole: the one after says 3, not 2
+  assert.equal(perWeekOf({ ...p, runs: [{ start: '2026-10-08' }] }, routines, on(10, 12, 14, 16), sunday), 3)
+  // no whole week in this run yet: the run before it says
+  const again: Programme = { ...p, runs: [{ start: '2026-10-05', end: '2026-10-25' }, { start: '2026-10-26' }] }
+  assert.equal(perWeekOf(again, routines, on(6, 8, 13, 15, 20, 22, 27, 29, 30, 31), sunday), 2)
+})
+
 test('under the range twice running at the same weight takes a tenth off', () => {
   const stuck = [session(bench, 3, [set(70, 5), set(70, 4)]), session(bench, 10, [set(70, 5), set(70, 5)])]
   const t = next(bench, ...stuck)
   // 63 rounds to the nearest 2.5; the target is the middle of the range
   assert.deepEqual([t.move, t.kg, t.count, t.note], ['back', 62.5, 8, '−7.5 kg'])
-  // once isn't twice: the first miss at a new weight just aims for the bottom of the range
+  // once isn't twice: the first miss at a new weight is the heaviest yet, a best, so it aims for one more rep there
   const once = next(bench, stuck[0], session(bench, 10, [set(67.5, 10), set(67.5, 10)]))
-  assert.deepEqual([once.move, once.kg, once.count, once.note], ['more', 70, 6, '+2 reps'])
+  assert.deepEqual([once.move, once.kg, once.count, once.note], ['more', 70, 5, '+1 rep'])
 })
 
 test('stuck is five weeks at a weight with nothing gained: the next step if it’s in reach, a tenth off if it isn’t', () => {
@@ -750,8 +774,8 @@ test('a programme’s week by muscle: a set for the main one, half for each that
   const r = (id: string, ...items: [string, number][]): Routine => ({ id, name: id, focus: '', items: items.map(([exerciseId, sets]) => ({ exerciseId, sets })) })
   // bench also works triceps and shoulders, chin-ups biceps, squats glutes
   const routines = [r('a', ['bench-press', 3], ['chin-up', 3]), r('b', ['back-squat', 4], ['barbell-curl', 2]), r('empty')]
-  const p: Programme = { id: 'p', name: 'P', routineIds: ['a', 'b', 'empty', 'gone'], perWeek: 2, weeks: 10, runs: [] }
-  const week = musclesOf(p, routines, byId)
+  const p: Programme = { id: 'p', name: 'P', routineIds: ['a', 'b', 'empty', 'gone'], weeks: 10, runs: [] }
+  const week = musclesOf(p, routines, byId, 2)
   // two workouts with something in them, twice a week: each once
   assert.equal(week.total, 12)
   assert.deepEqual(
@@ -767,9 +791,9 @@ test('a programme’s week by muscle: a set for the main one, half for each that
     ],
   )
   // four times a week they each come round twice
-  assert.equal(musclesOf({ ...p, perWeek: 4 }, routines, byId).total, 24)
-  assert.equal(musclesOf({ ...p, perWeek: 3 }, routines, byId).list[0].sets, 6)
-  assert.deepEqual(musclesOf({ ...p, routineIds: ['empty'] }, routines, byId), { list: [], total: 0 })
+  assert.equal(musclesOf(p, routines, byId, 4).total, 24)
+  assert.equal(musclesOf(p, routines, byId, 3).list[0].sets, 6)
+  assert.deepEqual(musclesOf({ ...p, routineIds: ['empty'] }, routines, byId, 2), { list: [], total: 0 })
 })
 
 test('a lift done with something else keeps a history for each: dumbbells then a cable aren’t one lift going backwards', () => {
@@ -923,4 +947,55 @@ test('a set with no weight on a lift with weight on it is bodyweight', () => {
   assert.equal(setText(squat, set(undefined, 15, 'drop')), 'BW × 15')
   assert.equal(setsLine(squat, [set(80, 7), set(80, 7), set(60, 12), set(0, 15, 'drop')]), '80 × 7, 80 × 7, 60 × 12 + BW × 15')
   assert.equal(setText(squat, set(60, 12)), '60 × 12')
+})
+
+test('a lift learns your range from when you don’t do what it says, and its shape from how you do it', () => {
+  const press = byId.get('overhead-press')! // comes with 5–8, 2.5 kg steps
+  // weeks oldest first: the working weight, and the weakest set there
+  const weeks = (...w: [number, number][]) => w.map(([kg, r], i) => session(press, 7 * (w.length - 1 - i), [set(kg, r + 2), set(kg, r + 1), set(kg, r)]))
+  const range = (...w: [number, number][]) => habitsOf(press, historyFor(press.id, weeks(...w))).repRange
+  // doing what it says changes nothing: up from the top of the range, and staying under it
+  assert.deepEqual(range([40, 6], [40, 7], [40, 8], [42.5, 6], [42.5, 7]), [5, 8])
+  // up before the range said, from a weakest set of 6: that's the top now
+  assert.deepEqual(range([40, 5], [40, 6], [42.5, 5], [42.5, 6]), [3, 6])
+  // kept the weight after a week at the top, and again: the top is past each
+  assert.deepEqual(range([40, 7], [40, 8], [40, 9], [40, 10], [42.5, 8]), [7, 10])
+  // up after five weeks stuck at a weight is the plan's own doing, not yours
+  assert.deepEqual(range([40, 6], [40, 6], [40, 6], [40, 6], [40, 6], [42.5, 5]), [5, 8])
+  // the heaviest set first and lighter ones after it, two sessions of the last three: a reverse pyramid
+  const down = [0, 7, 14].map((d, i) => session(rdl, d, i === 1 ? [set(80, 6), set(80, 6)] : [set(85, 6), set(77.5, 8), set(70, 10)]))
+  assert.equal(habitsOf(rdl, historyFor(rdl.id, down)).pyramid, true)
+  // a ramp up to the working weight isn't one
+  const ramped = [0, 7, 14].map((d) => session(press, d, [set(20, 12), set(30, 10), set(40, 8), set(40, 7)]))
+  assert.equal(habitsOf(press, historyFor(press.id, ramped)).pyramid, undefined)
+  // what the world goes by: only lifts whose habits changed are new, and nothing is saved
+  const learned = weeks([40, 5], [40, 6], [42.5, 5], [42.5, 6])
+  const lifts = withHabits(new Map([press, rdl, bench].map((e) => [e.id, e])), [...learned, ...down])
+  assert.deepEqual(lifts.get(press.id)!.repRange, [3, 6])
+  assert.equal(lifts.get(rdl.id)!.pyramid, true)
+  assert.equal(lifts.get(bench.id), bench)
+})
+
+test('nothing backs off from a best', () => {
+  // heavier than ever for 5, 5, 4: every set far under the 8–12 range used to set the weight again, at 22
+  const jumped = [session(dbPress, 3, [set(28, 5), set(28, 5), set(28, 4)]), session(dbPress, 10, [set(24, 9), set(24, 8), set(24, 8)])]
+  const t = next(dbPress, ...jumped)
+  assert.deepEqual([t.move, t.kg, t.count, t.note], ['more', 28, 5, '+1 rep'])
+  // under the range two weeks running, but the second with more reps at that weight: no tenth off, one more rep
+  const building = [session(bench, 3, [set(70, 5), set(70, 5)]), session(bench, 10, [set(70, 4), set(70, 4)])]
+  const b = next(bench, ...building)
+  assert.deepEqual([b.move, b.kg, b.count], ['more', 70, 6])
+  // the same weeks the other way round, the latest no better: a tenth off, as before
+  const fading = [session(bench, 3, [set(70, 4), set(70, 4)]), session(bench, 10, [set(70, 5), set(70, 5)])]
+  assert.equal(next(bench, ...fading).move, 'back')
+  // and a best that sets a lighter set's record doesn't count: 20 × 15 on the way up isn't the working weight
+  assert.equal(next(bench, session(bench, 3, [set(20, 15), set(70, 4), set(70, 4)]), session(bench, 10, [set(70, 5), set(70, 5)])).move, 'back')
+})
+
+test('a set usually gives up a rep to the one before it, or what your sessions say', () => {
+  assert.equal(fallOf(bench, []), 1)
+  const steady = [0, 7, 14].map((d) => session(bench, d, [set(60, 10), set(60, 8), set(60, 6)]))
+  assert.equal(fallOf(bench, historyFor(bench.id, steady)), 2)
+  // only sets at the same weight say it
+  assert.equal(fallOf(bench, historyFor(bench.id, [session(bench, 0, [set(40, 12), set(50, 8), set(60, 5)])])), 1)
 })

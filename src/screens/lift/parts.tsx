@@ -1,5 +1,8 @@
-import { ChevronRight, Link2 } from 'lucide-react'
+import { ChevronRight, Link2, Minus, Plus } from 'lucide-react'
+import { Reorder, useDragControls, type DragControls } from 'motion/react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
+import { plainText, useAutoFocus } from '../../components/ui/bits'
 import { EQUIPMENT, MUSCLES } from '../../data/exercises'
 import { useStore } from '../../data/store'
 import type { Exercise, Routine, Workout } from '../../data/types'
@@ -33,7 +36,7 @@ export const inPlay = (w: World) => {
  * there, and the belt it shares in a superset), so its page says what the logger will. In no workout, it's the lift
  * on its own, with the sets its last session had.
  */
-export function nextFor(w: World, ex: Exercise): { t: Target; sets: Target['perSet'] } {
+export function nextFor(w: World, ex: Exercise): { t: Target; sets: Target['perSet']; r?: Routine } {
   const when = (r: Routine) => Date.parse(lastDone(r, w.workouts)?.start ?? '') || 0
   // the one that's waited longest of those in play, or failing that of all your workouts
   const pick = (list: Routine[]) =>
@@ -42,7 +45,7 @@ export function nextFor(w: World, ex: Exercise): { t: Target; sets: Target['perS
   const at = r ? r.items.findIndex((i) => i.exerciseId === ex.id) : -1
   const planned = r && planOf(w, r.items)[at]
   const t = planned ?? targetFor(ex, historyFor(ex.id, w.workouts), { now: w.now, bodyKg: bodyKgOf(w) })
-  return { t, sets: setsOf(t, planned && r ? r.items[at].sets : t.perSet.length) }
+  return { t, sets: setsOf(t, planned && r ? r.items[at].sets : t.perSet.length), r: planned ? r : undefined }
 }
 
 /**
@@ -196,5 +199,225 @@ export function WorkoutRow({ w, records, bars }: { w: Workout; records?: number;
       )}
       <ChevronRight size={16} strokeWidth={2} className="shrink-0 text-fg-4" />
     </Link>
+  )
+}
+
+/**
+ * What you're typing into a field that's saved when you're done with it (the return key, a tap elsewhere, or
+ * leaving the page), not with every letter: the saved value until you start, and again if it changes while you aren't.
+ */
+function useDraft(value: string, save: (v: string) => void) {
+  const [draft, setDraft] = useState(value)
+  const typing = useRef(false)
+  const latest = useRef({ draft, value, save })
+  latest.current = { draft, value, save }
+  useEffect(() => {
+    if (!typing.current) setDraft(value)
+  }, [value])
+  // leaving the page with the keyboard up still keeps what's typed
+  useEffect(
+    () => () => {
+      const { draft, value, save } = latest.current
+      if (typing.current && draft !== value) save(draft)
+    },
+    [],
+  )
+  return {
+    value: draft,
+    onFocus: () => (typing.current = true),
+    onChange: (v: string) => setDraft(v),
+    onBlur: () => {
+      typing.current = false
+      if (draft !== value) save(draft)
+    },
+  }
+}
+
+/** the return key puts the keyboard away: a field like this is one line of words */
+const doneOnEnter = (e: KeyboardEvent<HTMLTextAreaElement | HTMLInputElement>) => {
+  if (e.key !== 'Enter') return
+  e.preventDefault()
+  e.currentTarget.blur()
+}
+
+/**
+ * A page's title you type over where it is: it wraps as a title does, and left empty it stays what it was. `fresh` is
+ * a new one's stand-in name: focused as the page opens, and picked, so typing replaces it.
+ */
+export function TitleField({ value, onChange, label, fresh }: { value: string; onChange: (v: string) => void; label: string; fresh?: boolean }) {
+  // only a new one's: left out, the hook would focus it
+  const ref = useAutoFocus<HTMLTextAreaElement>(!!fresh)
+  const d = useDraft(value, (v) => v.trim() && v.trim() !== value && onChange(v.trim()))
+  // as tall as its lines
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight}px`
+  }, [d.value, ref])
+  return (
+    // no "Name" label: iOS offers your contact card to anything called that
+    <textarea
+      ref={ref}
+      rows={1}
+      value={d.value}
+      aria-label={label}
+      maxLength={40}
+      enterKeyHint="done"
+      autoCapitalize="sentences"
+      {...plainText}
+      onFocus={(e) => {
+        d.onFocus()
+        if (fresh) e.currentTarget.select()
+      }}
+      onChange={(e) => d.onChange(e.target.value.replace(/\n/g, ''))}
+      onKeyDown={doneOnEnter}
+      onBlur={d.onBlur}
+      className="t-page mt-0.5 block w-full resize-none overflow-hidden bg-transparent p-0 text-fg caret-strength outline-none"
+    />
+  )
+}
+
+/** A line of your own under a title, typed where it's read: a lift's notes. Empty, it's a faint word saying what goes there. */
+export function NoteField({ value, onChange, label, placeholder }: { value: string; onChange: (v: string) => void; label: string; placeholder: string }) {
+  const d = useDraft(value, (v) => onChange(v.trim()))
+  return (
+    <input
+      value={d.value}
+      aria-label={label}
+      placeholder={placeholder}
+      maxLength={80}
+      enterKeyHint="done"
+      {...plainText}
+      onFocus={d.onFocus}
+      onChange={(e) => d.onChange(e.target.value)}
+      onKeyDown={doneOnEnter}
+      onBlur={d.onBlur}
+      className="mt-1.5 block w-full bg-transparent p-0 text-[15px] leading-snug text-fg-3 caret-strength outline-none placeholder:text-fg-4"
+    />
+  )
+}
+
+/** A number with − and + either side of it on one pill: a workout's sets, a lift's weight step, a goal, a length. */
+export function StepBox({ value, less, more, onLess, onMore, wide }: { value: ReactNode; less: string; more: string; onLess?: () => void; onMore?: () => void; wide?: boolean }) {
+  const btn = 'press grid h-9 w-9 place-items-center rounded-full text-fg disabled:opacity-25'
+  return (
+    <span className="flex h-9 shrink-0 items-center rounded-full bg-ink-2">
+      <button aria-label={less} disabled={!onLess} onClick={onLess} className={btn}>
+        <Minus size={15} strokeWidth={2.2} />
+      </button>
+      <span className={`num whitespace-nowrap text-center tabular-nums ${wide ? 'min-w-[72px] text-[15px]' : 'min-w-[20px] text-[17px]'}`}>{value}</span>
+      <button aria-label={more} disabled={!onMore} onClick={onMore} className={btn}>
+        <Plus size={15} strokeWidth={2.2} />
+      </button>
+    </span>
+  )
+}
+
+/** The row at the foot of a list that adds to it: a + in a circle and what it adds. Open, the + turns to a ×. */
+export function AddRow({ children, onClick, open, className = '' }: { children: ReactNode; onClick: () => void; open?: boolean; className?: string }) {
+  return (
+    <button onClick={onClick} aria-expanded={open} className={`press flex w-full items-center gap-3 py-3 text-left text-[15px] font-bold text-fg-2 ${className}`}>
+      <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full ${open ? 'bg-fg text-ink-0' : 'bg-ink-2 text-fg'}`}>
+        <Plus size={13} strokeWidth={2.4} className={`transition-transform duration-200 ${open ? 'rotate-45' : ''}`} />
+      </span>
+      {children}
+    </button>
+  )
+}
+
+/** What you hold to move a row up or down its list: three lines. */
+function Handle({ controls, label }: { controls: DragControls; label: string }) {
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      onPointerDown={(e) => {
+        e.preventDefault()
+        controls.start(e)
+      }}
+      className="-my-2 -ml-1 grid h-11 w-7 shrink-0 cursor-grab touch-none place-items-center text-fg-4 active:cursor-grabbing"
+    >
+      <svg width="14" height="10" viewBox="0 0 14 10" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
+        <path d="M1 1h12M1 5h12M1 9h12" />
+      </svg>
+    </span>
+  )
+}
+
+/** Where a row is in a list you can put in order: its place in the list as saved, and whether it's the last as drawn. */
+export interface SortPlace {
+  index: number
+  last: boolean
+  /** a row is being dragged */
+  moving: boolean
+}
+
+/**
+ * Rows you put in order by holding their handle and dragging: the others make way as you drag, and the new order is
+ * saved when you let go. `keyOf` names each row while it's in the list.
+ */
+export function Sortable<T>({
+  items,
+  keyOf,
+  onOrder,
+  row,
+  label,
+}: {
+  items: T[]
+  keyOf: (x: T, i: number) => string
+  onOrder: (items: T[]) => void
+  row: (x: T, at: SortPlace, handle: ReactNode) => ReactNode
+  label: (x: T) => string
+}) {
+  const keys = items.map(keyOf)
+  const [order, setOrder] = useState(keys)
+  const [moving, setMoving] = useState(false)
+  const live = useRef(order)
+  const saved = keys.join('\n')
+  // the list as saved, whenever it changes and nothing's being dragged
+  useEffect(() => {
+    if (moving) return
+    const next = saved ? saved.split('\n') : []
+    live.current = next
+    setOrder(next)
+  }, [saved, moving])
+  const byKey = new Map(keys.map((k, i) => [k, i]))
+  const shown = order.filter((k) => byKey.has(k))
+  return (
+    <Reorder.Group
+      as="div"
+      axis="y"
+      values={shown}
+      onReorder={(o) => {
+        live.current = o
+        setOrder(o)
+      }}
+    >
+      {shown.map((k, at) => (
+        <SortRow
+          key={k}
+          value={k}
+          label={label(items[byKey.get(k)!])}
+          onStart={() => setMoving(true)}
+          onEnd={() => {
+            setMoving(false)
+            const next = live.current.filter((x) => byKey.has(x))
+            if (next.join('\n') !== saved) onOrder(next.map((x) => items[byKey.get(x)!]))
+          }}
+        >
+          {(handle) => row(items[byKey.get(k)!], { index: byKey.get(k)!, last: at === shown.length - 1, moving }, handle)}
+        </SortRow>
+      ))}
+    </Reorder.Group>
+  )
+}
+
+function SortRow({ value, label, onStart, onEnd, children }: { value: string; label: string; onStart: () => void; onEnd: () => void; children: (handle: ReactNode) => ReactNode }) {
+  const controls = useDragControls()
+  return (
+    <Reorder.Item as="div" value={value} dragListener={false} dragControls={controls} onDragStart={onStart} onDragEnd={onEnd} className="relative bg-ink-1">
+      {children(<Handle controls={controls} label={`Drag to move ${label}`} />)}
+    </Reorder.Item>
   )
 }
