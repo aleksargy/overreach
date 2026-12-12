@@ -6,15 +6,24 @@ import { memoryKV } from '../netlify/lib/kv'
 import { analyseFootball, FOOTBALL_SUMMARY } from '../src/lib/football'
 import { detailOf, foldHrv, foldSleep, gmtToIso, hrProfile, mapActivity, sportOf } from '../netlify/lib/mapping'
 import { HISTORY_DAYS, loadAll, RUN_DAYS, runStep, type StepResult } from '../netlify/lib/sync'
+import type { StoredCoast } from '../netlify/lib/coast'
 import { BEST_S, RUN_SUMMARY } from '../src/lib/running'
+import { cellBox, cellsOf } from '../src/lib/coast'
+import { KY, kxAt } from '../src/lib/ghost'
+import { fromWorld, outlinesOf } from '../src/lib/routes'
 import type { Daily, Stream } from '../src/data/types'
 import { fakeGarmin, footballFit } from './fake-garmin'
+
+// nothing here reaches a real service: Garmin, the weather and the map service all answer from the fake, passed in
+globalThis.fetch = (async (input: string | URL | Request) => {
+  throw new Error(`A test went to the network: ${String(input instanceof Request ? input.url : input)}`)
+}) as typeof fetch
 
 async function syncToEnd(kv: ReturnType<typeof memoryKV>, fake: ReturnType<typeof fakeGarmin>, maxSteps = 40) {
   const api = garmin('test-key', kv, { fetch: fake.fetch })
   const steps: StepResult[] = []
   for (let i = 0; i < maxSteps; i++) {
-    const r = await runStep({ kv, api, budgetMs: 25_000, now: fake.now, forceRecent: i === 0, fetch: fake.fetch })
+    const r = await runStep({ kv, api, fetch: fake.fetch, budgetMs: 25_000, now: fake.now, forceRecent: i === 0 })
     steps.push(r)
     if (r.done || r.paused) break
   }
@@ -190,7 +199,7 @@ test('after the first sync, a new game is picked up and analysed in one step', a
   await syncToEnd(kv, fake)
   fake.addActivity({ activityName: 'Thursday 7-a-side', typeKey: 'other', daysAgo: 0.2 })
   const api = garmin('test-key', kv, { fetch: fake.fetch })
-  const r = await runStep({ kv, api, budgetMs: 25_000, now: fake.now, forceRecent: true })
+  const r = await runStep({ kv, api, fetch: fake.fetch, budgetMs: 25_000, now: fake.now, forceRecent: true })
   assert.equal(r.added, 1)
   assert.equal(r.done, true)
   const { data } = await loadAll(kv)
@@ -207,7 +216,7 @@ test('a slow download can’t keep a step past its deadline, and the game stays 
   fake.slowPath('/download-service/', 60_000)
   const api = garmin('test-key', kv, { fetch: fake.fetch })
   const t0 = Date.now()
-  const r = await runStep({ kv, api, budgetMs: 4_000, deadlineMs: 5_000, now: fake.now, forceRecent: true })
+  const r = await runStep({ kv, api, fetch: fake.fetch, budgetMs: 4_000, deadlineMs: 5_000, now: fake.now, forceRecent: true })
   assert.ok(Date.now() - t0 < 6_500, `took ${Date.now() - t0} ms`)
   assert.equal(r.done, false)
   const id = `g-${fake.activities[0].activityId}`
@@ -219,7 +228,7 @@ test('a slow download can’t keep a step past its deadline, and the game stays 
   assert.ok(mid.data.activities[id])
   assert.equal(await kv.get('lock'), null)
   fake.slowPath('/download-service/', 0)
-  const next = await runStep({ kv, api, budgetMs: 25_000, now: fake.now })
+  const next = await runStep({ kv, api, fetch: fake.fetch, budgetMs: 25_000, now: fake.now })
   assert.equal(next.done, true)
   assert.equal((await loadAll(kv)).data.activities[id].football?.sprints, 6)
 })
@@ -228,7 +237,10 @@ test('a second step while one is running is told to wait', async () => {
   const fake = fakeGarmin({ years: 0.2 })
   const kv = memoryKV()
   const api = garmin('test-key', kv, { fetch: fake.fetch })
-  const [a, b] = await Promise.all([runStep({ kv, api, budgetMs: 25_000, now: fake.now }), runStep({ kv, api, budgetMs: 25_000, now: fake.now })])
+  const [a, b] = await Promise.all([
+    runStep({ kv, api, fetch: fake.fetch, budgetMs: 25_000, now: fake.now }),
+    runStep({ kv, api, fetch: fake.fetch, budgetMs: 25_000, now: fake.now }),
+  ])
   assert.equal([a, b].filter((r) => r.busy).length, 1)
   assert.equal(await kv.get('lock'), null)
 })
@@ -237,10 +249,10 @@ test('a rate limit pauses the sync without losing what was fetched', async () =>
   const fake = fakeGarmin({ years: 1 })
   const kv = memoryKV()
   const api = garmin('test-key', kv, { fetch: fake.fetch })
-  await runStep({ kv, api, budgetMs: 25_000, now: fake.now })
+  await runStep({ kv, api, fetch: fake.fetch, budgetMs: 25_000, now: fake.now })
   const before = Object.keys((await loadAll(kv)).data.activities).length
   fake.failNext(429)
-  const r = await runStep({ kv, api, budgetMs: 25_000, now: fake.now })
+  const r = await runStep({ kv, api, fetch: fake.fetch, budgetMs: 25_000, now: fake.now })
   assert.equal(r.paused, true)
   const { state, data } = await loadAll(kv)
   assert.ok(Object.keys(data.activities).length >= before)
@@ -254,11 +266,11 @@ test('an expired token is exchanged again once, transparently', async () => {
   const fake = fakeGarmin({ years: 0.1 })
   const kv = memoryKV()
   const api = garmin('test-key', kv, { fetch: fake.fetch })
-  await runStep({ kv, api, budgetMs: 25_000, now: fake.now })
+  await runStep({ kv, api, fetch: fake.fetch, budgetMs: 25_000, now: fake.now })
   const exchanges = fake.calls['/personalapitoken-service/personal-api/personal-api-key/token']
   assert.equal(exchanges, 1)
   fake.failNext(401)
-  await runStep({ kv, api, budgetMs: 25_000, now: fake.now, forceRecent: true })
+  await runStep({ kv, api, fetch: fake.fetch, budgetMs: 25_000, now: fake.now, forceRecent: true })
   assert.equal(fake.calls['/personalapitoken-service/personal-api/personal-api-key/token'], 2)
 })
 
@@ -298,13 +310,13 @@ test('opening the app again within 10 minutes costs no Garmin calls', async () =
   const { state } = await loadAll(kv)
   const api = garmin('test-key', kv, { fetch: fake.fetch })
   const before = callsTo(fake)
-  const r = await runStep({ kv, api, budgetMs: 25_000, now: new Date(fake.now.getTime() + 5 * 60_000) })
+  const r = await runStep({ kv, api, fetch: fake.fetch, budgetMs: 25_000, now: new Date(fake.now.getTime() + 5 * 60_000) })
   assert.equal(callsTo(fake), before)
   assert.equal(r.done, true)
   // nothing changed, so the phone has nothing to download
   assert.equal(r.dataAt, state.dataAt)
   // Sync now still asks Garmin
-  const forced = await runStep({ kv, api, budgetMs: 25_000, now: new Date(fake.now.getTime() + 6 * 60_000), forceRecent: true })
+  const forced = await runStep({ kv, api, fetch: fake.fetch, budgetMs: 25_000, now: new Date(fake.now.getTime() + 6 * 60_000), forceRecent: true })
   assert.ok(callsTo(fake) > before)
   assert.notEqual(forced.dataAt, state.dataAt)
 })
@@ -315,7 +327,7 @@ test('after weeks without opening the app, the next pass fills in every day sinc
   await syncToEnd(kv, fake)
   const later = new Date(fake.now.getTime() + 40 * DAY)
   const api = garmin('test-key', kv, { fetch: fake.fetch })
-  const r = await runStep({ kv, api, budgetMs: 25_000, now: later })
+  const r = await runStep({ kv, api, fetch: fake.fetch, budgetMs: 25_000, now: later })
   assert.equal(r.done, true)
   const { data } = await loadAll(kv)
   for (let t = fake.now.getTime(); t <= later.getTime(); t += DAY) {
@@ -337,7 +349,7 @@ test('after a fix to the health mapping, the health history is read again', asyn
   const before = downloads()
   const api = garmin('test-key', kv, { fetch: fake.fetch })
   let r: StepResult | undefined
-  for (let i = 0; i < 5 && !r?.done; i++) r = await runStep({ kv, api, budgetMs: 25_000, now: fake.now })
+  for (let i = 0; i < 5 && !r?.done; i++) r = await runStep({ kv, api, fetch: fake.fetch, budgetMs: 25_000, now: fake.now })
   assert.equal(r?.done, true)
   const after = await loadAll(kv)
   assert.ok(
@@ -361,7 +373,7 @@ test('after a fix to the activity mapping, the list is read again without any FI
   const before = downloads()
   const api = garmin('test-key', kv, { fetch: fake.fetch })
   let r: StepResult | undefined
-  for (let i = 0; i < 5 && !r?.done; i++) r = await runStep({ kv, api, budgetMs: 25_000, now: fake.now })
+  for (let i = 0; i < 5 && !r?.done; i++) r = await runStep({ kv, api, fetch: fake.fetch, budgetMs: 25_000, now: fake.now })
   assert.equal(r?.done, true)
   const after = Object.values((await loadAll(kv)).data.activities)
   assert.ok(
@@ -384,7 +396,7 @@ test('games summarised before the season heatmap get a trace from the stored str
   await kv.set('activities', data.activities)
   const downloads = () => fake.calls['/download-service/files/activity/:x'] ?? 0
   const before = downloads()
-  await runStep({ kv, api: garmin('test-key', kv, { fetch: fake.fetch }), budgetMs: 25_000, now: fake.now })
+  await runStep({ kv, api: garmin('test-key', kv, { fetch: fake.fetch }), fetch: fake.fetch, budgetMs: 25_000, now: fake.now })
   const after = Object.values((await loadAll(kv)).data.activities).filter((a) => a.sport === 'football')
   assert.ok(after.every((a) => a.football?.trace?.xy.length && a.football.v === FOOTBALL_SUMMARY))
   assert.equal(downloads(), before)
@@ -402,7 +414,7 @@ test('runs summarised before ghosts and best times get both from the stored stre
   await kv.set('activities', data.activities)
   const downloads = () => fake.calls['/download-service/files/activity/:x'] ?? 0
   const before = downloads()
-  const step = await runStep({ kv, api: garmin('test-key', kv, { fetch: fake.fetch }), budgetMs: 25_000, now: fake.now })
+  const step = await runStep({ kv, api: garmin('test-key', kv, { fetch: fake.fetch }), fetch: fake.fetch, budgetMs: 25_000, now: fake.now })
   const after = Object.values((await loadAll(kv)).data.activities).filter((a) => a.run)
   assert.ok(
     after.every((a) => a.run?.route?.length && a.run.bestD?.[0] && a.run.v === RUN_SUMMARY && typeof a.run.tempC === 'number'),
@@ -419,11 +431,91 @@ test('after more than six months away, the health history is walked again', asyn
   const later = new Date(fake.now.getTime() + 200 * DAY)
   const api = garmin('test-key', kv, { fetch: fake.fetch })
   let r: StepResult | undefined
-  for (let i = 0; i < 20 && !r?.done; i++) r = await runStep({ kv, api, budgetMs: 25_000, now: later })
+  for (let i = 0; i < 20 && !r?.done; i++) r = await runStep({ kv, api, fetch: fake.fetch, budgetMs: 25_000, now: later })
   assert.equal(r?.done, true)
   const { data } = await loadAll(kv)
   for (let t = fake.now.getTime(); t <= later.getTime(); t += DAY) {
     const day = new Date(t).toISOString().slice(0, 10)
     assert.ok(data.dailies[day]?.rhr, `missing ${day}`)
   }
+})
+
+test('the coast round where the runs went is fetched once a cell, cut to it, for the run map close in', async () => {
+  const fake = fakeGarmin({ years: 0.1, seaside: true })
+  const kv = memoryKV()
+  await syncToEnd(kv, fake)
+  const { state, data } = await loadAll(kv)
+  const cells = cellsOf(Object.values(data.activities))
+  // the seafront and the cell east of it, where the last two weeks' runs went, then the four round the loop in London,
+  // which is near a corner: the runs go within 10 km of each
+  assert.deepEqual(cells, ['50.5_-0.5', '50.5_0.0', '51.0_-0.5', '51.0_0.0', '51.5_-0.5', '51.5_0.0'])
+  assert.deepEqual(state.coast?.cells.toSorted(), cells)
+  assert.equal(fake.calls['/api/interpreter'], cells.length)
+  assert.equal(state.warnings, undefined)
+  for (const cell of cells) {
+    const stored = await kv.get<StoredCoast>(`coast/${cell}`)
+    const lines = outlinesOf(stored!.text)
+    // London is inland: its cells are fetched and kept, with nothing in them
+    assert.equal(lines.length > 0, cell.startsWith('50.5'), cell)
+    // every line inside its cell
+    const box = cellBox(cell)!
+    for (const l of lines) assert.ok(l.box[0] >= box[0] - 1e-9 && l.box[2] <= box[2] + 1e-9 && l.box[1] >= box[1] - 1e-9 && l.box[3] <= box[3] + 1e-9)
+  }
+  // and it's the coast the runs go along: a run's outline comes within a hundred metres of it
+  const coast = outlinesOf((await kv.get<StoredCoast>('coast/50.5_-0.5'))!.text).flatMap((l) =>
+    Array.from({ length: l.xy.length / 2 }, (_, i) => fromWorld(l.xy[2 * i], l.xy[2 * i + 1])),
+  )
+  const r = Object.values(data.activities).find((a) => a.run?.route && a.run.at![0] < 51)!.run!
+  let closest = Infinity
+  for (let i = 0; i + 1 < r.route!.length; i += 2) {
+    const [lat, lon] = [r.at![0] + r.route![i + 1] / KY, r.at![1] + r.route![i] / kxAt(r.at![0])]
+    for (const [la, lo] of coast) closest = Math.min(closest, Math.hypot((la - lat) * KY, (lo - lon) * kxAt(lat)))
+  }
+  assert.ok(closest > 10 && closest < 100, `${closest.toFixed(0)} m`)
+  // a cell isn't asked for again
+  const api = garmin('test-key', kv, { fetch: fake.fetch })
+  await runStep({ kv, api, fetch: fake.fetch, budgetMs: 25_000, now: fake.now, forceRecent: true })
+  assert.equal(fake.calls['/api/interpreter'], cells.length)
+})
+
+test('a map service that fails never holds the sync up, and is left alone for half an hour', async () => {
+  const fake = fakeGarmin({ years: 0.1, seaside: true })
+  fake.breakPath('/api/interpreter')
+  const kv = memoryKV()
+  const steps = await syncToEnd(kv, fake)
+  assert.equal(steps[steps.length - 1].done, true)
+  let { state } = await loadAll(kv)
+  assert.equal(state.warnings?.map, 'The map service failed: overpass-api.de answered 504; overpass.private.coffee answered 504')
+  assert.deepEqual(state.coast?.cells, [])
+  assert.equal(state.coastRetryAt, new Date(fake.now.getTime() + 30 * 60_000).toISOString())
+  // each server was asked once, and not again in every step after
+  assert.equal(fake.calls['/api/interpreter'], 2)
+  // half an hour on it's asked again, and this time it answers
+  const working = fakeGarmin({ years: 0.1, seaside: true })
+  const api = garmin('test-key', kv, { fetch: fake.fetch })
+  await runStep({ kv, api, fetch: working.fetch, budgetMs: 25_000, now: new Date(fake.now.getTime() + 31 * 60_000) })
+  ;({ state } = await loadAll(kv))
+  // four cells a step, the seafront's first
+  assert.deepEqual(state.coast?.cells, ['50.5_-0.5', '50.5_0.0', '51.0_-0.5', '51.0_0.0'])
+  assert.equal(state.warnings?.map, undefined)
+  assert.equal(state.coastRetryAt, undefined)
+})
+
+test('a map server that doesn’t answer can’t keep a step past its deadline', async () => {
+  const fake = fakeGarmin({ years: 0.1, seaside: true })
+  const kv = memoryKV()
+  await syncToEnd(kv, fake)
+  // as if the coast hadn't been fetched yet
+  const { state } = await loadAll(kv)
+  await kv.set('state', { ...state, coast: undefined })
+  fake.slowPath('/api/interpreter', 60_000)
+  const api = garmin('test-key', kv, { fetch: fake.fetch })
+  const t0 = Date.now()
+  const r = await runStep({ kv, api, fetch: fake.fetch, budgetMs: 6_200, deadlineMs: 6_500, now: fake.now })
+  assert.ok(Date.now() - t0 < 6_500, `took ${Date.now() - t0} ms`)
+  assert.equal(r.done, true)
+  const after = (await loadAll(kv)).state
+  assert.deepEqual(after.coast?.cells, [])
+  assert.match(after.warnings?.map ?? '', /timeout/)
+  assert.ok(after.coastRetryAt)
 })
