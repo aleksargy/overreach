@@ -1,7 +1,7 @@
 import { Check, Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Sheet } from '../../components/ui/Sheet'
-import { Field, SearchField, Stepper, inputCls, plainText, useAutoFocus } from '../../components/ui/bits'
+import { Field, SearchField, inputCls, plainText, useAutoFocus } from '../../components/ui/bits'
 import { EQUIPMENT, KINDS, MUSCLES } from '../../data/exercises'
 import { useStore } from '../../data/store'
 import type { Equipment, Exercise, ExerciseKind, Muscle } from '../../data/types'
@@ -14,6 +14,8 @@ import { EQUIPMENT_LABEL, MUSCLE_LABEL } from './parts'
 const INCREMENTS = [1, 1.25, 2, 2.5, 4, 5, 10]
 /** the step a new exercise goes up by until you pick one: what that kit usually comes in */
 const STEP: Record<Equipment, number> = { barbell: 2.5, dumbbell: 2, machine: 5, cable: 2.5, kettlebell: 4, band: 2.5, bodyweight: 2.5, other: 2.5 }
+/** the range a new exercise starts from, reps or seconds, until three sessions say what yours is */
+const START_RANGE: Record<ExerciseKind, [number, number]> = { weight: [8, 12], 'weighted-bodyweight': [5, 10], bodyweight: [8, 15], duration: [20, 45] }
 
 /** Create a custom exercise, or tune any exercise's targets. */
 export function ExerciseSheet() {
@@ -64,15 +66,11 @@ function ExerciseForm({ exerciseId, initialName, onSaved }: { exerciseId?: strin
   const [also, setAlso] = useState<Muscle[]>(base?.secondary ?? [])
   const [equipment, setEquipment] = useState<Equipment>(base?.equipment ?? 'dumbbell')
   const [kind, setKind] = useState<ExerciseKind>(base?.kind ?? 'weight')
-  const [lo, setLo] = useState(base?.repRange[0] ?? 8)
-  const [hi, setHi] = useState(base?.repRange[1] ?? 12)
   const [increment, setInc] = useState(base?.increment || STEP[base?.equipment ?? 'dumbbell'])
   // a new exercise's step follows its kit until you pick one
   const [stepPicked, setStepPicked] = useState(!!base)
-  const [pyramid, setPyramid] = useState(!!base?.pyramid)
   const [notes, setNotes] = useState(base?.notes ?? '')
   const nameRef = useAutoFocus<HTMLInputElement>(!base)
-  const timed = kind === 'duration'
   const weighted = kind === 'weight' || kind === 'weighted-bodyweight'
   const clash = !base && w.exercises.some((e) => e.name.toLowerCase() === name.trim().toLowerCase())
   const pickEquipment = (e: Equipment) => {
@@ -87,10 +85,8 @@ function ExerciseForm({ exerciseId, initialName, onSaved }: { exerciseId?: strin
       secondary: also.filter((m) => m !== muscle),
       equipment,
       kind,
-      repRange: [Math.min(lo, hi), Math.max(lo, hi)],
       targetRpe: base?.targetRpe ?? 8,
       increment: weighted ? increment : 0,
-      pyramid: (weighted && pyramid) || undefined,
       notes: notes.trim() || undefined,
     }
     if (base) {
@@ -104,7 +100,8 @@ function ExerciseForm({ exerciseId, initialName, onSaved }: { exerciseId?: strin
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '')}-${uid().slice(0, 4)}`
-    saveExercise({ id, custom: true, ...(patch as Omit<Exercise, 'id'>) })
+    // the range it starts from, until its sessions say what yours is (`habitsOf`)
+    saveExercise({ id, custom: true, repRange: START_RANGE[kind], ...(patch as Omit<Exercise, 'id' | 'repRange'>) })
     say(`${patch.name} added`)
     close()
     onSaved?.(id)
@@ -167,32 +164,6 @@ function ExerciseForm({ exerciseId, initialName, onSaved }: { exerciseId?: strin
         <div className="label mb-2">Equipment</div>
         <Chips value={equipment} options={EQUIPMENT} onChange={pickEquipment} />
       </div>
-
-      <div>
-        <div className="label mb-2">{timed ? 'Hold for, seconds' : weighted && pyramid ? 'Top set, reps' : 'Rep range'}</div>
-        <div className="grid grid-cols-2 gap-2">
-          <div className="tile py-3">
-            <Stepper label="From" value={lo} onChange={setLo} min={1} max={timed ? 600 : 50} />
-          </div>
-          <div className="tile py-3">
-            <Stepper label="To" value={hi} onChange={setHi} min={1} max={timed ? 600 : 50} />
-          </div>
-        </div>
-      </div>
-
-      {weighted && (
-        <div>
-          <div className="label mb-2">Sets</div>
-          <Chips
-            value={pyramid ? 'pyramid' : 'straight'}
-            options={[
-              { key: 'straight', label: 'Same weight' },
-              { key: 'pyramid', label: 'Reverse pyramid' },
-            ]}
-            onChange={(v) => setPyramid(v === 'pyramid')}
-          />
-        </div>
-      )}
 
       {weighted && (
         <div>

@@ -8,11 +8,14 @@ import {
   countAt,
   dropFor,
   dropsBySet,
+  fallOf,
   historyFor,
   loaded,
   mainSets,
+  oneRm,
   pyramidOf,
   pyramidRange,
+  repsAt,
   stepDown,
   tidySupersets,
   toggleSuperset,
@@ -64,8 +67,13 @@ export function logRows(ex: Exercise, we: WorkoutExercise, target: Target, past:
   let nWarm = 0
   let nDrop = 0
   // straight sets: the weight you last put in on a set today carries down the sets after it planned at the same weight,
-  // whatever the plan said (so not from the ramp up to the working weight onto it)
+  // whatever the plan said (so not from the ramp up to the working weight onto it, unless it's the working weight or
+  // more: then the ramp was skipped)
   let typed: { plan?: number; kg: number } | undefined
+  // the sets that count done so far today, which say more about the day than last time does; and how many reps a set
+  // usually gives up to the one before it at the same weight
+  const today: { k: number; kg: number; count: number }[] = []
+  const fall = fallOf(ex, past.history)
   // the set above, as it stands: a drop set goes down from it, and so does the next set of a pyramid
   let above: { kg?: number; count?: number } = {}
   let main: { kg?: number; count?: number } = {}
@@ -100,19 +108,42 @@ export function logRows(ex: Exercise, we: WorkoutExercise, target: Target, past:
     }
     // straight sets: the weight you put in above carries down the sets planned at the same weight. And lifts done
     // in turns go round on one belt: the weight the other has on it this round
-    const phKg = worn(k) ?? (!ex.pyramid && typed && typed.plan === kgPlan ? typed.kg : kgPlan)
-    // the reps go with the weight that's on the set, typed or not: what the plan for it comes to there. A first go
-    // has no reps planned at a weight, and a weight half typed in (8 on the way to 80) is nothing to go by, so only
-    // one within half the planned load of it moves them
+    const skipped = typed !== undefined && target.kg !== undefined && typed.kg >= target.kg && kgPlan !== undefined && kgPlan < typed.kg
+    const phKg = worn(k) ?? (!ex.pyramid && typed && (typed.plan === kgPlan || skipped) ? typed.kg : kgPlan)
+    // the reps go with the weight that's on the set, typed or not. A first go has no reps planned at a weight, and a
+    // weight half typed in (8 on the way to 80) is nothing to go by, so only one within half the planned load of it
+    // moves them
     const on = s.kg ?? phKg
     const body = ex.kind === 'weighted-bodyweight' ? (bodyKg ?? 0) : 0
-    const near = on !== undefined && kgPlan !== undefined && on !== kgPlan && Math.abs(on - kgPlan) <= (kgPlan + body) / 2
-    let phCount = weighted && target.move !== 'first' && near ? countAt(ex, { kg: kgPlan, count: countPlan }, on, bodyKg) : countPlan
+    const moved = on !== undefined && kgPlan !== undefined && on !== kgPlan
+    const near = moved && kgPlan !== undefined && Math.abs(on - kgPlan) <= (kgPlan + body) / 2
+    let phCount = countPlan
+    if (weighted && target.move !== 'first' && on !== undefined) {
+      // a set done at this weight today goes first: what it did, a set's fall fewer for each set since, and at the
+      // planned weight only ever more than planned. (Alex did 45 × 9 on a set planned lighter, typed 45 on the next,
+      // and was asked for 4: what 40 × 8 from last week said about 45)
+      const same = today.findLast((d) => d.kg === on)
+      if (same) {
+        const then = Math.max(1, Math.round(same.count - fall * (k - same.k)))
+        phCount = moved ? then : Math.max(countPlan, then)
+      } else if (near) {
+        // then a set planned at this weight, then the best set done today, then what the plan for it comes to there
+        const planned = on === target.kg ? target.count : target.perSet.find((p) => p.kg === on)?.count
+        const known = ex.kind !== 'weighted-bodyweight' || bodyKg !== undefined
+        const strongest = today.reduce<(typeof today)[number] | undefined>((b, d) => (!b || oneRm(d.kg + body, d.count) > oneRm(b.kg + body, b.count) ? d : b), undefined)
+        phCount =
+          planned ??
+          (strongest && known && strongest.kg + body > 0 && on + body > 0
+            ? Math.max(1, Math.round(repsAt(strongest.kg + body, strongest.count, on + body) - fall))
+            : countAt(ex, { kg: kgPlan, count: countPlan }, on, bodyKg))
+      }
+    }
     // lighter than planned, the reps go up only as far as the top of the set's range: an estimated max says 17 at 60
     // from 72.5 × 9, after two sets at 80 (Alex did 12). Never under what was planned
     if (near && on !== undefined && kgPlan !== undefined && on < kgPlan) phCount = Math.min(phCount, Math.max(countPlan, (ex.pyramid ? pyramidRange(ex, k) : ex.repRange)[1]))
     if (s.kg !== undefined) typed = { plan: kgPlan, kg: s.kg }
     main = above = { kg: s.kg ?? phKg, count: countOf(s) ?? phCount }
+    if (s.done && main.kg !== undefined && main.count !== undefined) today.push({ k, kg: main.kg, count: main.count })
     return { s, label: String(k + 1), k, previous: prevWork[k], phKg, phCount }
   })
   // a best as it's ticked: at the heaviest weight the session has, done or still to do, so the ramp up to it and the

@@ -243,21 +243,14 @@ const SCREENS = [
       },
     },
   ],
-  // bench as a reverse pyramid, from its page
+  // a lift's sheet, from its page: nothing about its range or the shape of its sets, which come from its sessions
   [
-    'exercise-pyramid',
+    'exercise-edit',
     {
       from: '/lift/exercise/bench-press',
       async sheet(page) {
         await page.getByRole('button', { name: 'Edit exercise' }).click()
         await page.waitForTimeout(500)
-        await page.getByRole('button', { name: 'Reverse pyramid' }).click()
-        await page.getByRole('button', { name: 'Reverse pyramid' }).scrollIntoViewIfNeeded()
-        await page.waitForTimeout(300)
-      },
-      async after(page) {
-        await page.getByRole('button', { name: 'Save changes' }).click()
-        await page.waitForTimeout(400)
       },
     },
   ],

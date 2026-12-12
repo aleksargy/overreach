@@ -301,6 +301,115 @@ export function weeksOf(ex: Exercise, history: ExerciseSession[], bodyKg?: numbe
   return out
 }
 
+// ---- habits: the reps you work in and the shape of your sets, read from what you lift
+//
+// Nothing to set on an exercise. A lift starts from the range it comes with, and learns yours from what you do when
+// you don't do what it says: put the weight up before the range said to and the top of it is where you went up from;
+// keep the weight when it said to go up and the top is past what you did. Doing what it says changes nothing, so it
+// never drifts on its own. (Reading the range from your reps did: replayed on simulated lifters, the weight going up
+// pulled their reps down, the range followed and put the weight up sooner, a rep lower every two months with no
+// strength gained.) The range keeps the width it came with, and a lift is a reverse pyramid when that's how you've
+// been doing it.
+
+/** sessions it takes to read the shape of your sets */
+const HABIT_LEAST = 3
+
+/** A session run as a reverse pyramid: a set after the first at the top weight is lighter. */
+const runsDown = (ex: Pick<Exercise, 'kind' | 'repRange'>, sets: SetEntry[]) => {
+  const main = withoutTries(ex, work(sets))
+  const top = topOf(ex, main)
+  return main.slice(rampOf(main, top) + 1).some((s) => (s.kg ?? 0) < top)
+}
+
+/**
+ * How you do a lift, from its sessions (newest first): a reverse pyramid when two of the last three were, and the
+ * range learned week by week from the one it comes with. A week the working weight went up from one whose weakest
+ * set there (a pyramid's top set) was under the top of the range, and not after five weeks at that weight (that's
+ * stuck, and the plan's own doing), puts the top there; a week it stayed after one at the top or over, when the next
+ * step was in reach, puts the top a rep past it.
+ */
+export function habitsOf(ex: Exercise, sessions: ExerciseSession[], bodyKg?: number): Pick<Exercise, 'repRange' | 'pyramid'> {
+  const pyramid = loaded(ex) && sessions.length >= HABIT_LEAST ? sessions.slice(0, 3).filter((h) => runsDown(ex, h.sets)).length >= 2 : ex.pyramid
+  if (!loaded(ex)) return { repRange: ex.repRange, pyramid: undefined }
+  // each week, oldest first: its working weight, and the reps that say how it went there
+  const weeks = weeksOf(ex, sessions, bodyKg)
+    .flatMap((h) => {
+      const main = withoutTries(ex, work(h.sets))
+      if (!main.length) return []
+      const top = topOf(ex, main)
+      const from = main.slice(rampOf(main, top))
+      return [{ kg: top, count: pyramid ? countOf(ex, from[0]) : Math.min(...from.filter((s) => (s.kg ?? 0) === top).map((s) => countOf(ex, s))) }]
+    })
+    .reverse()
+  const wide = Math.max(2, ex.repRange[1] - ex.repRange[0])
+  const step = ex.increment || 2.5
+  const body = ex.kind === 'weighted-bodyweight' ? bodyKg : 0
+  let hi = ex.repRange[1]
+  let held = 0
+  for (let i = 1; i < weeks.length; i++) {
+    const [was, now] = [weeks[i - 1], weeks[i]]
+    if (now.kg > was.kg) {
+      if (was.count > 0 && was.count < hi && held < STUCK - 1) hi = was.count
+      held = 0
+    } else if (now.kg === was.kg) {
+      // a step too big to make the range waits for more reps by the plan's own rules: staying then is no say
+      const reach = body === undefined || was.kg + body <= 0 || repsAt(was.kg + body, was.count, was.kg + step + body) >= Math.max(1, hi - wide)
+      if (was.count >= hi && reach) hi = was.count + 1
+      held++
+    } else held = 0
+  }
+  return { repRange: [Math.max(1, hi - wide), Math.max(2, hi)], pyramid: pyramid || undefined }
+}
+
+/** Every lift with its habits read from its sessions (`habitsOf`): what the targets, the plan and the goals go by. */
+export function withHabits(exercises: Map<string, Exercise>, workouts: Workout[], bodyKg?: number): Map<string, Exercise> {
+  const sessions = new Map<string, ExerciseSession[]>()
+  for (const w of workouts) {
+    if (!w.end) continue
+    for (const we of w.exercises) {
+      const sets = we.sets.filter((s) => s.done)
+      if (sets.length) sessions.set(we.exerciseId, [...(sessions.get(we.exerciseId) ?? []), { workoutId: w.id, date: w.start, sets }])
+    }
+  }
+  const out = new Map(exercises)
+  for (const [id, list] of sessions) {
+    const ex = exercises.get(id)
+    if (!ex) continue
+    const habits = habitsOf(
+      ex,
+      list.sort((a, b) => b.date.localeCompare(a.date)),
+      bodyKg,
+    )
+    if (habits.repRange[0] !== ex.repRange[0] || habits.repRange[1] !== ex.repRange[1] || !!habits.pyramid !== !!ex.pyramid) out.set(id, { ...ex, ...habits })
+  }
+  return out
+}
+
+/** How many reps a set usually gives up to the one before it at the same weight, from your last ten sessions: one, until they say. */
+export function fallOf(ex: Pick<Exercise, 'kind' | 'repRange'>, history: ExerciseSession[]): number {
+  const falls = history.slice(0, 10).flatMap((h) => {
+    const main = withoutTries(ex, work(h.sets))
+    return main.slice(1).flatMap((s, i) => ((s.kg ?? 0) === (main[i].kg ?? 0) ? [countOf(ex, main[i]) - countOf(ex, s)] : []))
+  })
+  return falls.length >= 3 ? Math.max(0, Math.min(3, median(falls))) : 1
+}
+
+/**
+ * Whether the latest week of a lift set a best, in any of its sessions: a set at its working weight heavier than any
+ * before that week, or with more reps than any before it at that weight or heavier (the bests the logger rings), or a
+ * session whose best set says more for a one-rep max than any before. Nothing backs off from a best.
+ */
+function bestLately(ex: Exercise, sessions: ExerciseSession[], bodyKg?: number): boolean {
+  if (!sessions.length) return false
+  const week = mondayOf(sessions[0].date)
+  const now = sessions.filter((h) => mondayOf(h.date) === week)
+  const before = sessions.filter((h) => mondayOf(h.date) < week)
+  if (!before.length) return false
+  const earlier = before.flatMap((h) => withoutTries(ex, work(h.sets)))
+  const most = Math.max(...before.map((h) => strengthOf(ex, h, bodyKg)))
+  return now.some((h) => bestSets(ex, withoutTries(ex, work(h.sets)), earlier).size > 0 || strengthOf(ex, h, bodyKg) > most + 1e-9)
+}
+
 /**
  * What to do next time, from the sessions before (newest first), each week as its best session. Nothing to
  * load: one more rep on the weakest set, or five more seconds. Loaded, the ramp
@@ -383,10 +492,14 @@ export function targetFor(ex: Exercise, sessions: ExerciseSession[], o: TargetOp
     if (next !== undefined) return at(next, 'back', mid)
   }
 
+  // a best in the latest week: the weight was right, whatever the range says, so nothing below takes any off. (Alex
+  // got a best on his shoulder press with sets under the range, and was told to go lighter)
+  const best = bestLately(ex, sessions, o.bodyKg)
+
   // every set at the working weight far under the range: the weight was wrong, so set it again from the weakest,
   // aiming mid-range. One set falling away is the day, not the weight, and a lighter set (or one done lighter) never
   // says you failed at it. (Far over the range is the top of the range, below: the weight goes up as far as it takes.)
-  if (known && Math.max(...atKg) <= lo - FAR) {
+  if (known && !best && Math.max(...atKg) <= lo - FAR) {
     const fit = floorTo(kgFor(load(kg), Math.min(...atKg), mid) - (body ?? 0), step)
     // the bar can't go under a step, though weight added to you can go back to none
     const minKg = ex.kind === 'weight' ? step : 0
@@ -405,7 +518,7 @@ export function targetFor(ex: Exercise, sessions: ExerciseSession[], o: TargetOp
     const up = round(kg + step, 2)
     const left = known ? repsAt(load(kg), least, load(up)) + 1e-9 : 0
     if (!under && left >= lo) return at(up, 'up', Math.min(hi, Math.floor(left)))
-    const next = lighter()
+    const next = best ? undefined : lighter()
     if (next !== undefined) return at(next, 'back', mid)
   }
 
@@ -431,7 +544,9 @@ export function targetFor(ex: Exercise, sessions: ExerciseSession[], o: TargetOp
     return at(next, 'up', Math.min(hi, Math.max(lo, Math.floor(reps(next)))))
   }
 
-  return more(Math.min(hi, Math.max(lo, least + 1)))
+  // short of the top, the weakest set aims for one more rep, and the bottom of the range at least; after a best under
+  // the range, just the one more, at the weight that made it
+  return more(Math.min(hi, best ? least + 1 : Math.max(lo, least + 1)))
 }
 
 /** In a reverse pyramid each set after the top one aims this many reps higher than the set before. */

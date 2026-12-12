@@ -6,7 +6,7 @@ import { SAMPLE_PROFILE, buildSample, sampleStreamFor, type SampleData } from '.
 import { useStore } from './store'
 import type { Activity, BodyEntry, Daily, Exercise, GarminActivity, Match, Profile, Programme, Routine, Stream, TabKey, Workout } from './types'
 import { analyseFootball, gamesToRate, isGame, markTraining, usualFormatAt, withWatchLines, type FootballAnalysis } from '../lib/football'
-import { byEquipment, currentProgramme, liftSummary, mondayOf } from '../lib/lift'
+import { byEquipment, currentProgramme, liftSummary, mondayOf, withHabits } from '../lib/lift'
 import { isoDay } from '../lib/format'
 import { loadModel, srpeLoad, trimp, zoneBounds, zoneSecondsFromAvg, type LoadModel } from '../lib/load'
 import { runModel, type RunModel } from '../lib/running'
@@ -168,10 +168,11 @@ export function useWorld(): World {
     const exercises = exercisesOf(s.custom, s.edits)
     // a lift's sessions on equipment it isn't on now count as a lift beside it, with a history of their own: the
     // list to pick from stays one of each
-    const { workouts, exercises: exerciseById } = byEquipment(
+    const split = byEquipment(
       [...s.workouts, ...(sample?.workouts ?? [])].filter((w) => w.end).sort((a, b) => b.start.localeCompare(a.start)),
       new Map(exercises.map((e) => [e.id, e])),
     )
+    const { workouts } = split
 
     const base = live ? fromGarmin(s.garmin!.activities, s.profile, s.workouts) : (sample?.activities ?? [])
     const linkedWorkouts = new Set(base.map((a) => a.workoutId).filter(Boolean))
@@ -192,6 +193,8 @@ export function useWorld(): World {
 
     const dailies = live ? s.garmin!.dailies : (sample?.dailies ?? [])
     const body = [...s.body, ...(live ? s.garmin!.body : (sample?.body ?? []))].sort((a, b) => b.date.localeCompare(a.date))
+    // and each lift with the range you work in and the shape of your sets learned from what you've lifted: nothing to set
+    const exerciseById = withHabits(split.exercises, workouts, body.find((b) => b.weightKg)?.weightKg)
 
     const load = loadModel(activities, 84, now)
     const slots = recurringSlots(activities, now)
@@ -232,7 +235,7 @@ export function useWorld(): World {
       matches,
       matchByActivity,
       workouts,
-      exercises,
+      exercises: exercises.map((e) => exerciseById.get(e.id) ?? e),
       exerciseById,
       // your own list starts empty; on sample data the sample lifter's workouts fill in, yours over theirs
       routines: demo ? [...SAMPLE_ROUTINES.filter((r) => !s.routines.some((x) => x.id === r.id)), ...s.routines] : s.routines,

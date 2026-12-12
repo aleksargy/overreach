@@ -325,3 +325,34 @@ test('a warm-up or a drop set on a bar can be bodyweight; a set that counts need
   assert.deepEqual(tickOf(squat, rows[3]), { patch: { done: true } })
   assert.deepEqual(tickOf(squat, { ...rows[0], s: { ...rows[0].s, kg: 0 } }), { missing: 'weight' })
 })
+
+test('a set at another weight than planned goes by what’s been done at it today', () => {
+  // Alex's Delts Machine: last week 30 × 12, 40 × 8, 45 × 6 read as a ramp up to 45, so 45 × 7 was planned for the
+  // third set. He did 45 × 9 on the first, typed 45 on the second and was asked for 4 (what 40 × 8 says about 45)
+  const delts: Exercise = { ...byId.get('lateral-raise')!, id: 'delts-machine', name: 'Delts Machine', equipment: 'machine', repRange: [6, 10], increment: 5 }
+  const before = [session(7, [delts, [set(30, 12), set(40, 8), set(45, 6)]])]
+  const typed = rowsFor(delts, [todo({ kg: 45, reps: 9, done: true }), todo({ kg: 45 }), todo()], before)
+  assert.deepEqual(typed.map(says), [
+    ['1', 45, 9],
+    ['2', 45, 8],
+    ['3', 45, 7],
+  ])
+  // the working weight typed on the first set skips the ramp: the second takes it without typing
+  assert.deepEqual(says(rowsFor(delts, [todo({ kg: 45, reps: 9, done: true }), todo(), todo()], before)[1]), ['2', 45, 8])
+  // and before anything's done at 45 today, a set put on it asks for what 45 was planned for
+  assert.deepEqual(says(rowsFor(delts, [todo({ kg: 45 }), todo(), todo()], before)[0]), ['1', 45, 7])
+  // at the planned weight, a strong first set asks for more on the next ones, a set's fall less each; never less than planned
+  const straight = [session(7, [bench, [set(60, 9), set(60, 8), set(60, 8)]])]
+  assert.deepEqual(rowsFor(bench, [todo({ kg: 60, reps: 12, done: true }), todo(), todo()], straight).map(says), [
+    ['1', 60, 12],
+    ['2', 60, 11],
+    ['3', 60, 10],
+  ])
+  assert.deepEqual(rowsFor(bench, [todo({ kg: 60, reps: 6, done: true }), todo(), todo()], straight).map(says), [
+    ['1', 60, 6],
+    ['2', 60, 9],
+    ['3', 60, 9],
+  ])
+  // a lighter weight typed with nothing done at it yet: the best set today says how many, up to the top of the range
+  assert.deepEqual(says(rowsFor(bench, [todo({ kg: 60, reps: 9, done: true }), todo({ kg: 55 }), todo()], straight)[1]), ['2', 55, 10])
+})
