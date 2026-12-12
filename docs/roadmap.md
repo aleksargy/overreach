@@ -18,6 +18,7 @@ Everything so far was built and tested against the fake Garmin and generated sam
 
 - Real Garmin data over two years: history depth and rate limits (see `garmin-api.md`). The field shapes are checked.
 - Open-Meteo: only tested against a fake so far.
+- OpenStreetMap's coast on the run map: only tested against a fake Overpass. overpass-api.de says it's meant for people rather than scripts and has refused parts of AWS at times (Netlify's functions run there), so a cell may wait or need another server; the sync carries on either way.
 - Netlify itself: function time limits, the scheduled job, Blobs in production, and that a preview with no functions behaves.
 - On the iPhone: the home-screen install, the offline shell, exporting a backup through the share sheet, and the backup coming back after removing and re-adding the app.
 - The running model's fitness trend on real data, which is noisier (GPS drift, wrist heart rate).

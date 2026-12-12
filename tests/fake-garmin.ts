@@ -1,6 +1,8 @@
 // A stand-in for the Garmin Personal API: two and a half years of generated
 // activities and health data behind the same paths, range limits and
 // response shapes the real service uses, served through a fetch function.
+// It answers for the weather service (Open-Meteo) and the map service
+// (OpenStreetMap's Overpass API) too.
 
 import { Encoder, Profile, type Encodable, type Mesg } from '@garmin/fitsdk'
 import { zipSync } from 'fflate'
@@ -114,8 +116,96 @@ export function footballFit(start: Date, sprintsPerHalf = 3, paused = true): Uin
   return enc.close()
 }
 
-/** A FIT file for a steady run or ride with laps every kilometre (run) or 5 km (ride). */
-export function enduranceFit(start: Date, sport: 'run' | 'ride', durationS: number): Uint8Array {
+// ---- by the sea: with `seaside`, the runs of the last two weeks and of one week in eight before that go along a made-up
+// seafront instead of round the loop in London, a week by the sea, and the map service answers with a made-up coast for
+// it, so the run map's coastline close in can be seen on the fake
+
+/** where the seafront is measured from, and metres a degree there */
+const SEA = { lat: 50.818, lon: -0.14 }
+const SEA_KX = 111_320 * Math.cos((SEA.lat * Math.PI) / 180)
+const SEA_KY = 110_540
+/** the shore through a few points (metres east, metres north), about where the coast there is, so it agrees with the map's own coastline from further out */
+const SHORE: [number, number][] = [
+  [-28_900, -4200],
+  [-16_200, -890],
+  [-7750, 1330],
+  [210, -220],
+  [5640, -1990],
+  [13_400, -4200],
+  [16_900, -5300],
+  [27_500, -9170],
+  [29_600, -6400],
+  [43_000, 2440],
+  [50_800, 4100],
+]
+/** the shore's line, smooth between those points: metres north at x metres east */
+function shoreAt(x: number): number {
+  const P = SHORE
+  let k = 0
+  while (k < P.length - 2 && x > P[k + 1][0]) k++
+  const slope = (i: number) => {
+    const [a, b] = [P[Math.max(i - 1, 0)], P[Math.min(i + 1, P.length - 1)]]
+    return (b[1] - a[1]) / (b[0] - a[0])
+  }
+  const h = P[k + 1][0] - P[k][0]
+  const t = (x - P[k][0]) / h
+  return (2 * t ** 3 - 3 * t ** 2 + 1) * P[k][1] + (t ** 3 - 2 * t ** 2 + t) * slope(k) * h + (-2 * t ** 3 + 3 * t ** 2) * P[k + 1][1] + (t ** 3 - t ** 2) * slope(k + 1) * h
+}
+/** the small turns a real coast has, on top of that */
+const wiggle = (x: number) => 18 * Math.sin(x / 420 + 0.7) + 9 * Math.sin(x / 163 + 2.1) + 4 * Math.sin(x / 57 + 4) + 1.5 * Math.sin(x / 19 + 1.3)
+const seaLatLon = ([x, y]: [number, number]): [number, number] => [SEA.lat + y / SEA_KY, SEA.lon + x / SEA_KX]
+/** where the seafront runs start, metres east */
+const SEA_START = -1800
+/** the promenade runs go along, metres north at x metres east: back from the shore, following its bigger bends */
+const promenade = (x: number) => shoreAt(x) + 0.3 * wiggle(x) + 70
+
+/** The made-up coast, west to east with the land on the left as OpenStreetMap draws a coastline, and a marina's breakwaters on the way. */
+let coast: [number, number][] | undefined
+function seaCoast(): [number, number][] {
+  if (coast) return coast
+  const r = rng('seaside')
+  const shore = (x: number): [number, number] => [x, shoreAt(x) + wiggle(x)]
+  // the marina, laid along the shore between a and b: u along it, v out to sea. Two breakwaters out from the shore, the
+  // entrance between their ends, and the basin's quay along the shore
+  const [a, b, w] = [-700, 250, 15]
+  const [A, B] = [shore(a), shore(b)]
+  const L = Math.hypot(B[0] - A[0], B[1] - A[1])
+  const [tx, ty] = [(B[0] - A[0]) / L, (B[1] - A[1]) / L]
+  const along = (u: number, v: number): [number, number] => [A[0] + (u / 950) * L * tx + v * ty, A[1] + (u / 950) * L * ty - v * tx]
+  const marina: [number, number][] = [
+    [0, 0],
+    [0, 480],
+    [700, 480],
+    [700, 480 - w],
+    [w, 480 - w],
+    [w, 0],
+    [950 - w, 0],
+    [950 - w, 400 - w],
+    [800, 400 - w],
+    [800, 400],
+    [950, 400],
+    [950, 0],
+  ]
+  const pts: [number, number][] = []
+  for (let x = SHORE[0][0]; x <= SHORE[SHORE.length - 1][0]; x += 12) {
+    if (x < a || x > b) pts.push([x, shoreAt(x) + wiggle(x) + (r() - 0.5) * 4])
+    else if (pts[pts.length - 1][0] < a) pts.push(...marina.map(([u, v]) => along(u, v)))
+  }
+  return (coast = pts.map(seaLatLon))
+}
+
+/**
+ * Where a seafront run is when it's gone `dist` of about `total` metres: along the promenade and back, two days in
+ * three east and the third west, some coming back on a road further in, and each a few metres to one side or the other.
+ */
+function seafront(dist: number, total: number, day: number): [number, number] {
+  const back = dist > total / 2
+  const x = SEA_START + (day % 3 ? 1 : -1) * (back ? total - dist : dist)
+  return seaLatLon([x, promenade(x) + ((day % 5) - 2) * 3 + (back && day % 2 ? 160 : 0) + 2 * Math.sin(dist / 37)])
+}
+
+/** A FIT file for a steady run or ride with laps every kilometre (run) or 5 km (ride); a run by the sea goes along the seafront. */
+export function enduranceFit(start: Date, sport: 'run' | 'ride', durationS: number, seaside = false): Uint8Array {
   const r = rng(start.getTime() + 1)
   const enc = new Encoder()
   put(enc, { mesgNum: Profile.MesgNum.FILE_ID, type: 'activity', manufacturer: 'garmin', product: 1, timeCreated: start, serialNumber: 1 })
@@ -148,9 +238,13 @@ export function enduranceFit(start: Date, sport: 'run' | 'ride', durationS: numb
         distance: dist,
         enhancedSpeed: v,
         enhancedAltitude: 30 + Math.sin(s / 400) * 12,
-        // round a loop of about 1.1 km radius, as far round as the distance run, so the track and the distance agree
-        positionLat: Math.round(((51.5 + Math.sin(dist / 1107) * 0.01) * 2 ** 31) / 180),
-        positionLong: Math.round(((-0.12 + Math.cos(dist / 1107) * 0.016) * 2 ** 31) / 180),
+        // round a loop of about 1.1 km radius, as far round as the distance run, so the track and the distance agree;
+        // by the sea, out along the promenade and back
+        ...(() => {
+          const [lat, lon] =
+            sport === 'run' && seaside ? seafront(dist, base * durationS, Math.floor(t0 / DAY)) : [51.5 + Math.sin(dist / 1107) * 0.01, -0.12 + Math.cos(dist / 1107) * 0.016]
+          return { positionLat: Math.round((lat * 2 ** 31) / 180), positionLong: Math.round((lon * 2 ** 31) / 180) }
+        })(),
         ...(sport === 'ride' ? { power: Math.round(170 + Math.sin(s / 200) * 40 + (r() - 0.5) * 30), cadence: 85 } : { cadence: 84 }),
       })
     if (lapDist >= lapM || s === durationS - 1) {
@@ -176,7 +270,7 @@ export function enduranceFit(start: Date, sport: 'run' | 'ride', durationS: numb
 /** FIT files are slow to encode and every test builds the same history, so they're shared */
 const fits = new Map<string, Uint8Array>()
 
-export function fakeGarmin(opts: { now?: Date; years?: number } = {}): Fake {
+export function fakeGarmin(opts: { now?: Date; years?: number; seaside?: boolean } = {}): Fake {
   const now = opts.now ?? new Date('2026-10-24T09:00:00Z')
   const days = Math.round((opts.years ?? 2.5) * 365)
   const r = rng('fake-garmin')
@@ -242,6 +336,30 @@ export function fakeGarmin(opts: { now?: Date; years?: number } = {}): Fake {
       if (init?.method !== 'POST' || !String(new Headers(init?.headers).get('authorization')).startsWith('ApiKey ')) return bad(401)
       // tokens live in real time: the client checks them against the clock, not the simulated date
       return new Response(jwt(Math.floor(Date.now() / 1000) + 86_400))
+    }
+    // OpenStreetMap's Overpass API, for the run map's coastlines and borders: the ways in the box the query asks about,
+    // which is the made-up coast by the sea and nothing anywhere else
+    if (path === '/api/interpreter') {
+      if (broken.some((b) => path.startsWith(b))) return bad(504, 'The server is probably too busy to handle your request.')
+      for (const [prefix, ms] of slow) if (ms && path.startsWith(prefix)) await wait(ms, init?.signal)
+      const query = new URLSearchParams(String(init?.body ?? '')).get('data') ?? ''
+      const box = query
+        .match(/\((-?[\d.]+),(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)\)/)
+        ?.slice(1)
+        .map(Number)
+      if (!box || !query.includes('out geom')) return bad(400)
+      const [s, w, n, e] = box
+      const pts = opts.seaside ? seaCoast() : []
+      // OpenStreetMap keeps a coastline as ways of up to 2000 points; these are shorter, so a cell has several
+      const ways: [number, number][][] = []
+      for (let i = 0; i + 1 < pts.length; i += 499) ways.push(pts.slice(i, i + 500))
+      return ok({
+        version: 0.6,
+        generator: 'fake Overpass',
+        elements: ways
+          .filter((way) => way.some(([lat, lon]) => lat >= s && lat <= n && lon >= w && lon <= e))
+          .map((way, i) => ({ type: 'way', id: 4_000_000 + i, tags: { natural: 'coastline' }, geometry: way.map(([lat, lon]) => ({ lat, lon })) })),
+      })
     }
     // Open-Meteo, for run weather: a mild seasonal climate, hour by hour
     if (path === '/v1/archive' || path === '/v1/forecast') {
@@ -370,10 +488,11 @@ export function fakeGarmin(opts: { now?: Date; years?: number } = {}): Fake {
       const a = activities.find((x) => x.activityId === Number(m![1]))
       if (!a) return bad(404)
       const k = a.activityType.typeKey
-      const key = `${a.activityId}|${k}|${a.startTimeGMT}|${a.duration}`
+      const start = new Date(`${a.startTimeGMT.replace(' ', 'T')}Z`)
+      const bySea = !!opts.seaside && (now.getTime() - start.getTime() < 14 * DAY || Math.floor(start.getTime() / (7 * DAY)) % 8 === 0)
+      const key = `${a.activityId}|${k}|${a.startTimeGMT}|${a.duration}|${bySea}`
       if (!fits.has(key)) {
-        const start = new Date(`${a.startTimeGMT.replace(' ', 'T')}Z`)
-        const fit = k === 'running' ? enduranceFit(start, 'run', a.duration) : k === 'road_biking' ? enduranceFit(start, 'ride', a.duration) : footballFit(start)
+        const fit = k === 'running' ? enduranceFit(start, 'run', a.duration, bySea) : k === 'road_biking' ? enduranceFit(start, 'ride', a.duration) : footballFit(start)
         fits.set(key, zipSync({ [`${a.activityId}_ACTIVITY.fit`]: fit }))
       }
       return new Response(fits.get(key)!.slice())

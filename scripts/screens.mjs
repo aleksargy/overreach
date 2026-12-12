@@ -7,6 +7,8 @@
 //   npm run screens -- --live            one mode (or --sample, --blank)
 //   npm run screens -- --race            with "Training for a race" on: a marathon two weeks out, goal 3:30
 //   npm run screens -- --vienna          live, with forty made-up runs from Praterstern in the data (tests/vienna-runs.json), so fog of war shows
+//   npm run screens -- --coast           live, with the fake's runs along a made-up seafront and the map service's coast for it, so the
+//                                        run map's coastline close in shows (run-map, and run-map-close nearer still)
 //   npm run screens -- --bar             the first screenful only, with the tab bar left in
 //   npm run screens -- --webkit          in Safari's engine, into screens/<mode>-webkit (once: npx playwright install webkit)
 //   npm run screens -- --phone           as Alex's iPhone 16 Pro shows it, into screens/<mode>-phone: 402 × 874, a screenful
@@ -39,6 +41,7 @@ const picked = ['sample', 'live', 'blank'].filter((m) => args.includes(`--${m}`)
 const modes = picked.length ? picked : ['sample', 'live', 'blank']
 const race = args.includes('--race')
 const vienna = args.includes('--vienna')
+const coast = args.includes('--coast')
 // Alex's phone: its screen, its status bar and home indicator, and the band under the status bar that iOS frosts
 const phone = args.includes('--phone') && { width: 402, height: 874, top: 62, bottom: 34, frost: 30 }
 const bar = args.includes('--bar') || !!phone
@@ -91,6 +94,101 @@ const SCREENS = [
             c.dispatchEvent(new WheelEvent('wheel', { deltaY: 2700, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true }))
           })
         await page.waitForTimeout(600)
+      },
+    },
+  ],
+  ['run-map-away', { from: '/run', sheet: (page) => awayOnMap(page) }],
+  // with --coast, the week by the sea nearer still, on the streets: the seafront and its marina, the coast from OpenStreetMap
+  [
+    'run-map-close',
+    {
+      from: '/run',
+      async sheet(page) {
+        const map = page.locator('a[href="/run/map"]').first()
+        if (!coast || !(await map.count())) return false
+        await map.click()
+        await page.waitForTimeout(1200)
+        const canvas = page.locator('canvas').first()
+        const { width: W, height: H } = await canvas.boundingBox()
+        const wheel = (deltaY, [x, y]) =>
+          canvas.evaluate(
+            (c, [deltaY, x, y]) => {
+              const r = c.getBoundingClientRect()
+              c.dispatchEvent(new WheelEvent('wheel', { deltaY, clientX: r.left + x, clientY: r.top + y, bubbles: true, cancelable: true }))
+            },
+            [deltaY, x, y],
+          )
+        // a finger's drag, as pointer events, which both engines take the same way
+        const drag = ([x0, y0], [x1, y1]) =>
+          canvas.evaluate(
+            (c, [x0, y0, x1, y1]) => {
+              const r = c.getBoundingClientRect()
+              const at = (type, k) =>
+                c.dispatchEvent(
+                  new PointerEvent(type, {
+                    pointerId: 9,
+                    pointerType: 'touch',
+                    isPrimary: true,
+                    bubbles: true,
+                    clientX: r.left + x0 + (x1 - x0) * k,
+                    clientY: r.top + y0 + (y1 - y0) * k,
+                  }),
+                )
+              at('pointerdown', 0)
+              for (let i = 1; i <= 8; i++) at('pointermove', i / 8)
+              at('pointerup', 1)
+            },
+            [x0, y0, x1, y1],
+          )
+        // out from home until the seafront's runs show south of it, then in on the middle of them
+        await wheel(1700, [W / 2, H / 2])
+        await page.waitForTimeout(600)
+        const sea = await canvas.evaluate((c) => {
+          const { data, width, height } = c.getContext('2d').getImageData(0, 0, c.width, c.height)
+          const k = c.width / c.getBoundingClientRect().width
+          let [n, sx, sy] = [0, 0, 0]
+          for (let y = Math.round(height / 2 + 60 * k); y < height; y++)
+            for (let x = 0; x < width; x++) {
+              const i = (y * width + x) * 4
+              if (data[i + 2] - data[i] >= 8 && data[i + 2] > 60) [n, sx, sy] = [n + 1, sx + x, sy + y]
+            }
+          return n ? [sx / n / k, sy / n / k] : undefined
+        })
+        if (!sea) return false
+        await wheel(-1000, sea)
+        await page.waitForTimeout(800)
+        // the marina: where the coast's grey line juts furthest out to sea from either side of it, in the middle of that
+        const marina = await canvas.evaluate((c) => {
+          const { data, width, height } = c.getContext('2d').getImageData(0, 0, c.width, c.height)
+          const k = c.width / c.getBoundingClientRect().width
+          // the lowest grey pixel in each column: the coast, below the runs
+          const low = new Array(width).fill(-1)
+          for (let x = 0; x < width; x++)
+            for (let y = height - 1; y >= 0; y--) {
+              const i = (y * width + x) * 4
+              if (data[i] > 50 && data[i] < 200 && Math.abs(data[i] - data[i + 1]) < 6 && Math.abs(data[i + 1] - data[i + 2]) < 6) {
+                low[x] = y
+                break
+              }
+            }
+          const d = Math.round(40 * k)
+          const out = (x) => (low[x] >= 0 && low[x - d] >= 0 && low[x + d] >= 0 ? low[x] - (low[x - d] + low[x + d]) / 2 : -Infinity)
+          let best = -Infinity
+          for (let x = d; x < width - d; x++) best = Math.max(best, out(x))
+          if (best < 4 * k) return undefined
+          const cols = []
+          for (let x = d; x < width - d; x++) if (out(x) > best / 2) cols.push(x)
+          return [cols.reduce((t, x) => t + x, 0) / cols.length / k, (cols.reduce((t, x) => t + low[x], 0) / cols.length - best / 2) / k]
+        })
+        if (!marina) return false
+        // into the middle, and in on it
+        await drag(marina, [W / 2, H / 2])
+        await page.waitForTimeout(400)
+        for (let i = 0; i < 2; i++) {
+          await wheel(-400, [W / 2, H / 2])
+          await page.waitForTimeout(300)
+        }
+        await page.waitForTimeout(1500)
       },
     },
   ],
@@ -645,8 +743,66 @@ async function openWorkout(page) {
   await page.waitForTimeout(400)
 }
 
+/** Every run on the map, then out to about Europe and in on the place furthest from home, dragged into the middle. */
+async function awayOnMap(page) {
+  const map = page.locator('a[href="/run/map"]').first()
+  if (!(await map.count())) return false
+  await map.click()
+  await page.waitForTimeout(1200)
+  const canvas = page.locator('canvas').first()
+  const wheel = (deltaY, at) =>
+    canvas.evaluate(
+      (c, [deltaY, at]) => {
+        const r = c.getBoundingClientRect()
+        const [x, y] = at ?? [r.width / 2, r.height / 2]
+        c.dispatchEvent(new WheelEvent('wheel', { deltaY, clientX: r.left + x, clientY: r.top + y, bubbles: true, cancelable: true }))
+      },
+      [deltaY, at],
+    )
+  // out to about Europe, as run-map-out goes, then in on the place furthest from home: the dot furthest from the middle, found
+  // again after each step in, since a pixel off from that far out is a street off by the end. Runs are the bluish
+  // pixels, so the grey country lines aren't taken for them
+  await wheel(2700)
+  await page.waitForTimeout(500)
+  const runs = (far) =>
+    canvas.evaluate((c, far) => {
+      const { data, width, height } = c.getContext('2d').getImageData(0, 0, c.width, c.height)
+      const k = c.width / c.getBoundingClientRect().width
+      const blue = []
+      for (let y = 1; y < height - 1; y++)
+        for (let x = 0; x < width; x++) {
+          const i = (y * width + x) * 4
+          if (data[i + 2] - data[i] >= 8 && data[i + 2] > 60) blue.push([x, y])
+        }
+      if (!blue.length) return undefined
+      const d = (p) => Math.hypot(p[0] - width / 2, p[1] - height / 2)
+      const edge = blue.reduce((b, p) => (d(p) > d(b) ? p : b))
+      const by = far ? blue.filter((p) => Math.hypot(p[0] - edge[0], p[1] - edge[1]) < 12 * k) : blue
+      return [by.reduce((t, p) => t + p[0], 0) / by.length / k, by.reduce((t, p) => t + p[1], 0) / by.length / k]
+    }, far)
+  let at = await runs(true)
+  if (!at) return false
+  for (let i = 0; i < 4 && at; i++) {
+    await wheel(-700, at)
+    await page.waitForTimeout(400)
+    at = await runs(false)
+  }
+  // and dragged into the middle
+  const box = await canvas.boundingBox()
+  if (at && box) {
+    await page.mouse.move(box.x + at[0], box.y + at[1])
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 8 })
+    await page.mouse.up()
+  }
+  await page.waitForTimeout(900)
+  return true
+}
+
 const blobs = mkdtempSync(join(tmpdir(), 'overreach-screens-'))
-const api = spawn(process.execPath, ['--import', 'jiti/register', 'scripts/dev-api.ts', '--port', String(API), '--blobs', blobs], { stdio: ['ignore', 'pipe', 'inherit'] })
+const api = spawn(process.execPath, ['--import', 'jiti/register', 'scripts/dev-api.ts', '--port', String(API), '--blobs', blobs, ...(coast ? ['--seaside'] : [])], {
+  stdio: ['ignore', 'pipe', 'inherit'],
+})
 await new Promise((resolve, reject) => {
   api.stdout.on('data', (d) => String(d).includes('API on') && resolve())
   api.on('exit', (code) => reject(new Error(`the fake API stopped (${code})`)))

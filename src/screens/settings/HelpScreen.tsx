@@ -131,7 +131,7 @@ const TOPICS: { key: string; title: string; lines: string[] }[] = [
       'Training for a race: Run opens with a countdown and your goal pace, and for a month afterwards with the result.',
       'Ghosts are your earlier runs that shared at least 3 km of this one, the same way round, raced on moving time.',
       'Where you run is every run of the last year that started around where most of yours do, drawn together. The streets you run most come out brightest.',
-      'Tap it for every run, wherever it was, on a map to move about on: drag, pinch, or double-tap to zoom in. Places you ran away from home are dots until you zoom in on them. The country lines are Natural Earth’s.',
+      'Tap it for every run, wherever it was, on a map to move about on: drag, pinch, or double-tap to zoom in. Places you ran away from home are dots until you zoom in on them. The country lines are Natural Earth’s, and close in around where you’ve run, OpenStreetMap’s (© OpenStreetMap contributors), fetched once for each place.',
       'Vienna lights the streets you’ve run. A street is a name in OpenStreetMap, its paths and side roads included; the districts are the city’s own.',
       'A bit of street is lit when a run went along it, within 25 m (35 m where you turned). One you only crossed stays dark.',
       'A street counts once you’ve run half of it, a district once you’ve run 500 m of its streets.',

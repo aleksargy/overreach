@@ -2,13 +2,21 @@ import { ChevronLeft, LocateFixed } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Navigate, useNavigate } from 'react-router'
+import { fetchCoast } from '../../data/api'
 import { useWorld } from '../../data/world'
-import { outlinesOf, runWorldOf, type Box, type WorldLine } from '../../lib/routes'
+import { cellBounds, cellBox, cellsIn, cellsOf } from '../../lib/coast'
+import { outlinesOf, runWorldOf, tilesIn, type Box, type WorldLine } from '../../lib/routes'
 
-/** the most zoomed in, px a world unit: about 30 m to a point at Vienna's latitude, finer than an outline's 100 m steps */
+/** the most zoomed in, px a world unit: about 3 m a pixel at Vienna's latitude, finer than an outline's 100 m steps */
 const MOST_IN = 2 ** 23
-/** countries fade out between these (px a world unit, zoom 8 to 11): Natural Earth's 1:50m lines are a kilometre or so out, fine for a country and wrong beside a street */
-const FADE: [number, number] = [2 ** 16, 2 ** 19]
+/** from here in (px a world unit, zoom 5) the countries are drawn from Natural Earth's 1:10m, a tile at a time */
+const DETAIL = 2 ** 13
+/** the 1:10m tiles, each loaded the first time it's in view; a tile of open sea has no file */
+const TILES = import.meta.glob<string>('../../data/countries-10m/*.txt', { query: '?raw', import: 'default' })
+/** from here in (zoom 10), OpenStreetMap's coastlines and borders where the server has them, round where the runs went */
+const STREETS = 2 ** 18
+/** OpenStreetMap's lines for each cell got so far, kept while the app's open */
+const COAST = new Map<string, WorldLine[]>()
 /** a place smaller than this on screen (px) is a dot, so it can be found from far out */
 const DOT_PX = 14
 /** room round home's runs when the map opens (px) */
@@ -24,12 +32,15 @@ interface View {
  * Every run on a map you can move about on, full screen: drag to move, pinch or scroll to zoom, double-tap to zoom in.
  * It opens on home's runs, as the Run tab draws them; zoom out and the places run in away from home (a holiday, a race
  * somewhere else) show as dots until they're big enough to see. Runs are light on the dark, faint on their own and
- * brighter where they run over each other; countries are thin white lines, fading out as the streets come in.
+ * brighter where they run over each other; countries are thin white lines, finer as you zoom in, and close in round where
+ * the runs went they're OpenStreetMap's, on the streets. In sample data there's no server to ask, so it's 1:10m throughout.
  */
 export function RunMapScreen() {
   const w = useWorld()
   const nav = useNavigate()
   const world = useMemo(() => runWorldOf(w.activities), [w.activities])
+  // the cells the server keeps OpenStreetMap's lines for, worked out from the runs as it does
+  const cells = useMemo(() => new Set(w.mode === 'live' ? cellsOf(w.activities) : []), [w.mode, w.activities])
   // the outlines load with the map, not with the app
   const [outlines, setOutlines] = useState<WorldLine[]>()
   useEffect(() => {
@@ -42,6 +53,12 @@ export function RunMapScreen() {
       alive = false
     }
   }, [])
+  // the 1:10m tiles loaded so far, kept across loads: undefined while one is on its way
+  const tiles = useRef(new Map<string, WorldLine[] | undefined>())
+  // the cells of OpenStreetMap's lines asked for since the map opened, so one the server doesn't have yet isn't asked again
+  const asked = useRef(new Set<string>())
+  const redraw = useRef<() => void>(() => undefined)
+  const credit = useRef<HTMLAnchorElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   // where the map is: the world point in the middle of the screen, and px a world unit; kept across loads
   const view = useRef<View | undefined>(undefined)
@@ -57,6 +74,56 @@ export function RunMapScreen() {
     let H = 0
     let frame = 0
     let fly: { from: View; to: View; t0: number } | undefined
+    let alive = true
+    // whether OpenStreetMap's credit shows, as the last draw left it (the map can load again with it showing)
+    let credited = credit.current ? !credit.current.hidden : false
+
+    // the 1:10m outlines in a box, once every tile it touches is in; the ones not in yet are sent for
+    const finer = (b: Box): WorldLine[] | undefined => {
+      let ready = true
+      const out: WorldLine[] = []
+      for (const key of tilesIn(b)) {
+        const load = TILES[`../../data/countries-10m/${key}.txt`]
+        if (!load) continue
+        if (!tiles.current.has(key)) {
+          tiles.current.set(key, undefined)
+          load().then(
+            (text) => {
+              tiles.current.set(key, outlinesOf(text))
+              if (alive) schedule()
+            },
+            () => tiles.current.delete(key),
+          )
+        }
+        const lines = tiles.current.get(key)
+        if (lines) for (const l of lines) out.push(l)
+        else ready = false
+      }
+      return ready ? out : undefined
+    }
+
+    // OpenStreetMap's lines in a box: those of the cells in it that are in, and which cells they are; the ones not
+    // asked for yet are sent for
+    const streets = (b: Box) => {
+      const out = { lines: [] as WorldLine[], cells: [] as Box[] }
+      for (const key of cellsIn(b)) {
+        if (!cells.has(key)) continue
+        const got = COAST.get(key)
+        if (got) {
+          out.cells.push(cellBox(key)!)
+          for (const l of got) out.lines.push(l)
+        } else if (!asked.current.has(key)) {
+          asked.current.add(key)
+          const [south, west] = cellBounds(key)!
+          void fetchCoast(key, [south, west]).then((text) => {
+            if (!text) return
+            COAST.set(key, outlinesOf(text))
+            redraw.current()
+          })
+        }
+      }
+      return out
+    }
 
     // the view that shows a box, with room round it
     const fit = (b: Box): View => {
@@ -106,16 +173,48 @@ export function RunMapScreen() {
           ly = sy
         }
       }
-      // countries: thin white lines, fading out as the streets come in
-      const fade = Math.max(0, Math.min(1, (Math.log2(FADE[1]) - Math.log2(scale)) / (Math.log2(FADE[1]) - Math.log2(FADE[0]))))
-      if (outlines && fade > 0) {
+      // countries: thin white lines, from the 1:10m tiles closer in (the tiles round the view sent for too, so a drag
+      // finds them in), and from the 1:50m until they're all in
+      let countries = outlines
+      const [hw, hh] = [W / 2 / scale, H / 2 / scale]
+      if (scale >= DETAIL) {
+        finer([cx - 2 * hw, cy - 2 * hh, cx + 2 * hw, cy + 2 * hh])
+        countries = finer([cx - hw, cy - hh, cx + hw, cy + hh]) ?? outlines
+      }
+      // and closer still, OpenStreetMap's in the cells it's in for, in place of the 1:10m's there
+      let osm: ReturnType<typeof streets> = { lines: [], cells: [] }
+      if (scale >= STREETS && cells.size) {
+        streets([cx - 2 * hw, cy - 2 * hh, cx + 2 * hw, cy + 2 * hh])
+        osm = streets([cx - hw, cy - hh, cx + hw, cy + hh])
+      }
+      ctx.strokeStyle = `rgba(${fg},0.45)`
+      ctx.lineWidth = 1
+      ctx.lineJoin = 'round'
+      if (countries) {
+        ctx.save()
+        if (osm.cells.length) {
+          ctx.beginPath()
+          ctx.rect(0, 0, W, H)
+          for (const b of osm.cells) ctx.rect(X(b[0]), Y(b[1]), (b[2] - b[0]) * scale, (b[3] - b[1]) * scale)
+          ctx.clip('evenodd')
+        }
         ctx.beginPath()
-        for (const o of outlines) if (seen(o.box)) trace(o.xy)
-        ctx.strokeStyle = `rgba(${fg},${(0.45 * fade).toFixed(3)})`
-        ctx.lineWidth = 1
-        ctx.lineJoin = 'round'
+        for (const o of countries) if (seen(o.box)) trace(o.xy)
+        ctx.stroke()
+        ctx.restore()
+      }
+      let drawn = false
+      if (osm.lines.length) {
+        ctx.beginPath()
+        for (const o of osm.lines)
+          if (seen(o.box)) {
+            trace(o.xy)
+            drawn = true
+          }
         ctx.stroke()
       }
+      // OpenStreetMap's credit, while its lines are on the map
+      if (drawn !== credited && credit.current) credit.current.hidden = !(credited = drawn)
       // runs: light on the dark, each one faint, adding up where they run over each other
       ctx.globalCompositeOperation = 'lighter'
       ctx.lineCap = 'round'
@@ -140,6 +239,7 @@ export function RunMapScreen() {
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(draw)
     }
+    redraw.current = () => alive && schedule()
     const flyTo = (to: View) => {
       fly = { from: view.current!, to: hold(to), t0: performance.now() }
       schedule()
@@ -230,6 +330,7 @@ export function RunMapScreen() {
     c.addEventListener('pointercancel', up)
     c.addEventListener('wheel', wheel, { passive: false })
     return () => {
+      alive = false
       ro.disconnect()
       cancelAnimationFrame(frame)
       c.removeEventListener('pointerdown', down)
@@ -238,7 +339,7 @@ export function RunMapScreen() {
       c.removeEventListener('pointercancel', up)
       c.removeEventListener('wheel', wheel)
     }
-  }, [world, outlines])
+  }, [world, outlines, cells])
 
   const back = () => (window.history.length > 1 ? nav(-1) : nav('/run'))
   // nothing to draw: back to the Run tab
@@ -256,6 +357,17 @@ export function RunMapScreen() {
           <LocateFixed size={17} strokeWidth={2} />
         </button>
       </div>
+      <a
+        ref={credit}
+        hidden
+        href="https://www.openstreetmap.org/copyright"
+        target="_blank"
+        rel="noreferrer"
+        className="absolute left-4 text-[10px] font-semibold leading-none text-fg-4"
+        style={{ bottom: 'calc(var(--safe-bottom) + 10px)' }}
+      >
+        © OpenStreetMap
+      </a>
     </div>,
     document.body,
   )
