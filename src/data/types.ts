@@ -246,6 +246,11 @@ export interface Exercise {
   increment: number
   /** a reverse pyramid: the top set first, then each set lighter and two reps higher, each moving on its own */
   pyramid?: boolean
+  /**
+   * Never saved: how many reps a change of weight is worth on this lift, the constant in Epley's formula (30 for
+   * everyone) as your own sets have it. The world learns it from what you lift (`curvesOf`, in `withHabits`).
+   */
+  curve?: number
   notes?: string
   /**
    * Never saved: the lift this one is the same exercise as, done with other equipment. The world makes one for a
