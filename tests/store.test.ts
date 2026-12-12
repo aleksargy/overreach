@@ -31,7 +31,7 @@ test('a phone that never synced starts blank rather than on sample data, and a c
 test('a phone saved before programmes has none, and keeps everything else', () => {
   const before = upgrade(saved({ mode: 'live' }))
   assert.deepEqual(before.programmes, [])
-  const full = { id: 'p-full', name: 'Full body', routineIds: [], perWeek: 3, weeks: 10, runs: [{ start: '2026-11-16' }] }
+  const full = { id: 'p-full', name: 'Full body', routineIds: [], weeks: 10, runs: [{ start: '2026-11-16' }] }
   assert.deepEqual(upgrade({ ...saved({ mode: 'live' }), programmes: [full] }).programmes, [full])
 })
 

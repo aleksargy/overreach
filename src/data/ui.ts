@@ -5,25 +5,22 @@ export type SheetState =
   | { type: 'log' }
   | { type: 'logMatch'; activityId?: string; matchId?: string }
   | { type: 'logBody' }
-  | { type: 'exercise'; exerciseId?: string; name?: string; onSaved?: (id: string) => void }
+  // a new exercise of your own; one you have is changed on its page
+  | { type: 'exercise'; name?: string; onSaved?: (id: string) => void }
   // `many` keeps the sheet open while you build a workout, so several can go in at one sitting
   | { type: 'pickExercise'; onPick: (id: string) => void; many?: boolean }
-  // workouts to put in a programme: the ones not in it yet, or a new one
-  | { type: 'pickRoutine'; onPick: (id: string) => void; exclude: string[] }
-  // the goals for the run of a programme you're on
-  | { type: 'goals'; programmeId: string }
-  | { type: 'finishWorkout' }
 
 interface Ui {
   sheet: SheetState | null
   reveal: string | null
   workoutOpen: boolean
-  toast: { id: number; text: string } | null
+  toast: { id: number; text: string; undo?: () => void } | null
   open: (s: SheetState) => void
   close: () => void
   showReveal: (matchId: string | null) => void
   setWorkoutOpen: (v: boolean) => void
-  say: (text: string) => void
+  /** say something for a moment; with `undo`, a way back from what was just done, for a little longer */
+  say: (text: string, undo?: () => void) => void
 }
 
 export const useUi = create<Ui>()((set) => ({
@@ -35,10 +32,10 @@ export const useUi = create<Ui>()((set) => ({
   close: () => set({ sheet: null }),
   showReveal: (reveal) => set({ reveal }),
   setWorkoutOpen: (workoutOpen) => set({ workoutOpen }),
-  say: (text) => {
+  say: (text, undo) => {
     const id = Date.now()
-    set({ toast: { id, text } })
-    setTimeout(() => set((s) => (s.toast?.id === id ? { toast: null } : {})), 2600)
+    set({ toast: { id, text, undo } })
+    setTimeout(() => set((s) => (s.toast?.id === id ? { toast: null } : {})), undo ? 5000 : 2600)
   },
 }))
 

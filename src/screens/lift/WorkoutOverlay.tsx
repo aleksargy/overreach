@@ -4,14 +4,15 @@ import { Fragment, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router'
 import { Sheet } from '../../components/ui/Sheet'
-import { NumInput } from '../../components/ui/bits'
+import { NumInput, Segmented, Toggle } from '../../components/ui/bits'
 import { useStore } from '../../data/store'
 import type { Exercise, SetEntry, WorkoutExercise } from '../../data/types'
 import { useUi } from '../../data/ui'
 import { useWorld, type World } from '../../data/world'
-import { beltMates, fmtKg, loaded, mainSets, plates, setText, supersetTags, targetText, tidySupersets, toggleSuperset, type Target } from '../../lib/lift'
-import { beltCard, cardsOf, logRows, moveCard, pastOf, splitCard, tickOf, type Past, type Row, type Turn } from '../../lib/logging'
+import { beltMates, fmtKg, loaded, mainSets, plates, recordsIn, setText, supersetTags, targetText, tidySupersets, toggleSuperset, type Target } from '../../lib/lift'
+import { beltCard, cardsOf, changeText, changesOf, keptItems, logRows, moveCard, pastOf, splitCard, tickOf, type Past, type Row, type Turn } from '../../lib/logging'
 import { uid } from '../../lib/rng'
+import { LiftLayer } from './ExerciseScreen'
 import { MoveNote, SupersetLink, bodyKgOf, planOf } from './parts'
 
 const blankSet = (kind: SetEntry['kind'] = 'working'): SetEntry => ({ id: uid(), kind, done: false })
@@ -68,6 +69,8 @@ function Live() {
   const setOpen = useUi((s) => s.setWorkoutOpen)
   const open = useUi((s) => s.open)
   const [finishing, setFinishing] = useState(false)
+  // a lift's page, over the logger, from a tap on its name
+  const [lift, setLift] = useState<string>()
   // what to lift on each exercise, planned together so lifts done in turns share a belt; it only moves when the
   // exercises, their sets or their supersets do, not with every rep typed in
   const exercises = active?.exercises ?? []
@@ -148,9 +151,14 @@ function Live() {
                   </div>
                 )}
                 {card.length > 1 ? (
-                  <RoundsBlock w={w} list={card.map((n) => ({ we: active.exercises[n], tag: tags[n], target: plan[n], worn: worn(n) }))} total={active.exercises.length} />
+                  <RoundsBlock
+                    w={w}
+                    list={card.map((n) => ({ we: active.exercises[n], tag: tags[n], target: plan[n], worn: worn(n) }))}
+                    total={active.exercises.length}
+                    onLift={setLift}
+                  />
                 ) : (
-                  <ExerciseBlock w={w} we={active.exercises[i]} index={i} count={active.exercises.length} tag={tags[i]} target={plan[i]} worn={worn(i)} />
+                  <ExerciseBlock w={w} we={active.exercises[i]} index={i} count={active.exercises.length} tag={tags[i]} target={plan[i]} worn={worn(i)} onLift={setLift} />
                 )}
               </Fragment>
             )
@@ -162,6 +170,7 @@ function Live() {
       </div>
 
       <FinishSheet open={finishing} onClose={() => setFinishing(false)} />
+      <LiftLayer id={lift} onClose={() => setLift(undefined)} />
     </div>
   )
 }
@@ -242,6 +251,7 @@ function ExerciseBlock({
   tag,
   target,
   worn,
+  onLift,
 }: {
   w: World
   we: WorkoutExercise
@@ -252,6 +262,8 @@ function ExerciseBlock({
   target?: Target
   /** the weight a lift sharing the belt has put in for a round, if it has */
   worn: (k: number) => number | undefined
+  /** open a lift's page */
+  onLift: (id: string) => void
 }) {
   const log = useLog()
   const ex = w.exerciseById.get(we.exerciseId)
@@ -278,7 +290,9 @@ function ExerciseBlock({
         <div className="min-w-0 flex-1">
           <h3 className="display flex items-baseline gap-2 text-[20px] font-extrabold leading-tight">
             {tag && <span className="pill shrink-0 self-center font-sans [--p:var(--strength)]">{tag}</span>}
-            <span className="min-w-0">{ex.name}</span>
+            <button onClick={() => onLift(ex.id)} className="press min-w-0 text-left">
+              {ex.name}
+            </button>
           </h3>
           <div className="mt-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <span className="num text-[17px] text-fg-2">{targetText(ex, target)}</span>
@@ -372,12 +386,15 @@ function RoundsBlock({
   w,
   list,
   total,
+  onLift,
 }: {
   w: World
   /** the lifts, in the workout's order */
   list: { we: WorkoutExercise; tag?: string; target?: Target; worn: (k: number) => number | undefined }[]
   /** exercises in the workout, to know when the card is first or last */
   total: number
+  /** open a lift's page */
+  onLift: (id: string) => void
 }) {
   const log = useLog()
   const bodyKg = bodyKgOf(w)
@@ -508,7 +525,9 @@ function RoundsBlock({
           {lifts.map((l) => (
             <h3 key={l.we.id} className="display flex items-baseline gap-2 text-[20px] font-extrabold leading-tight">
               {l.tag && <span className="pill shrink-0 self-center font-sans [--p:var(--strength)]">{l.tag}</span>}
-              <span className="min-w-0 truncate">{l.ex.name}</span>
+              <button onClick={() => onLift(l.ex.id)} className="press min-w-0 truncate text-left">
+                {l.ex.name}
+              </button>
               <MoveNote t={l.target} className="font-sans text-[13px] tracking-normal" />
             </h3>
           ))}
@@ -594,26 +613,43 @@ function RoundsBlock({
 
 /** How the session felt, in four words. It's stored on the 1–10 scale training load is worked out from. */
 const EFFORT = [
-  { srpe: 4, label: 'Easy' },
-  { srpe: 6, label: 'Solid' },
-  { srpe: 8, label: 'Hard' },
-  { srpe: 10, label: 'All out' },
+  { value: 4, label: 'Easy' },
+  { value: 6, label: 'Solid' },
+  { value: 8, label: 'Hard' },
+  { value: 10, label: 'All out' },
 ]
 
+/**
+ * Finishing: the sets and the bests in them, how it felt, and, when today wasn't the workout as it stands (a lift
+ * added or taken out, sets added or taken off, the order or the supersets changed), whether the workout keeps those
+ * changes. It does unless you say not; it's the only way the logger changes a workout.
+ */
 function FinishSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const w = useWorld()
   const active = useStore((s) => s.active)
   const finish = useStore((s) => s.finishWorkout)
   const discard = useStore((s) => s.discardWorkout)
+  const saveRoutine = useStore((s) => s.saveRoutine)
+  // the workout it came from, if it's one of yours
+  const routine = useStore((s) => s.routines.find((r) => r.id === s.active?.routineId))
   const setOpen = useUi((s) => s.setWorkoutOpen)
   const say = useUi((s) => s.say)
   const nav = useNavigate()
   const [srpe, setSrpe] = useState(6)
+  const [keep, setKeep] = useState(true)
   const [sure, setSure] = useState(false)
+  const changes = useMemo(() => (open && routine && active ? changesOf(routine.items, active.exercises) : []), [open, routine, active])
+  const bests = useMemo(
+    () =>
+      open && active ? recordsIn({ ...active, exercises: active.exercises.map((we) => ({ ...we, sets: we.sets.filter((x) => x.done) })) }, w.workouts, w.exerciseById).length : 0,
+    [open, active, w],
+  )
   if (!active) return null
   const done = active.exercises.reduce((a, we) => a + working(we).filter((s) => s.done).length, 0)
   const total = active.exercises.reduce((a, we) => a + working(we).length, 0)
 
   const save = () => {
+    if (routine && keep && changes.length) saveRoutine({ ...routine, items: keptItems(active.exercises) })
     const wk = finish(srpe)
     onClose()
     setOpen(false)
@@ -628,32 +664,37 @@ function FinishSheet({ open, onClose }: { open: boolean; onClose: () => void }) 
   }
 
   return (
-    <Sheet open={open} onClose={onClose} title="Finish" kicker={active.name}>
+    <Sheet open={open} onClose={onClose} title={active.name}>
       {/* the sets that will be saved: unticked ones are left out */}
-      <div className="label mb-2">Sets</div>
-      <div className="num text-[27px]">
-        {done}
-        {done < total && <span className="unit">of {total}</span>}
+      <div className="-mt-1 text-[13.5px] font-medium text-fg-3">
+        {done < total ? `${done} of ${total}` : done} {total === 1 ? 'set' : 'sets'}
+        {bests > 0 && <span className="font-bold text-football"> · {bests === 1 ? '1 best' : `${bests} bests`}</span>}
       </div>
 
-      <div className="label mb-2.5 mt-7">How was it?</div>
-      <div className="grid grid-cols-4 gap-2">
-        {EFFORT.map((e) => (
-          <button
-            key={e.srpe}
-            onClick={() => setSrpe(e.srpe)}
-            aria-pressed={srpe === e.srpe}
-            className={`chip h-12 justify-center px-1 text-[15px] ${srpe === e.srpe ? 'chip-on font-semibold' : ''}`}
-          >
-            {e.label}
-          </button>
-        ))}
-      </div>
+      <div className="label mb-2.5 mt-6">How did it feel?</div>
+      <Segmented value={srpe} options={EFFORT} onChange={setSrpe} />
 
-      <button onClick={save} disabled={!done} className="btn-primary mt-7 w-full disabled:opacity-40">
+      {routine && changes.length > 0 && (
+        <div className="mt-4 rounded-[18px] bg-ink-2 px-4 py-3.5">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-[15px] font-bold leading-5">Keep the changes in {routine.name}</span>
+            <Toggle on={keep} onChange={setKeep} label={`Keep the changes in ${routine.name}`} />
+          </div>
+          <div className={`mt-2.5 flex flex-col gap-1.5 transition-opacity duration-200 ${keep ? '' : 'opacity-40'}`}>
+            {changes.map((c) => (
+              <div key={c.exerciseId + (c.removed ? '-' : '')} className="flex items-baseline justify-between gap-3">
+                <span className="min-w-0 truncate text-[14px] text-fg-2">{w.exerciseById.get(c.exerciseId)?.name ?? 'Exercise'}</span>
+                <span className="shrink-0 text-[13.5px] font-bold">{changeText(c)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <button onClick={save} disabled={!done} className="btn-primary mt-5 w-full disabled:opacity-40">
         Save workout
       </button>
-      <button onClick={bin} className={`press mt-3 h-11 w-full rounded-full text-[14.5px] font-semibold ${sure ? 'bg-bad text-ink-0' : 'text-fg-3'}`}>
+      <button onClick={bin} className={`press mt-2 h-11 w-full rounded-full text-[14px] font-semibold ${sure ? 'bg-bad text-ink-0' : 'text-fg-3'}`}>
         {sure ? 'Tap again to discard' : 'Discard workout'}
       </button>
     </Sheet>

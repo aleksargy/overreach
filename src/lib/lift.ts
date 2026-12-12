@@ -32,10 +32,11 @@
 // own, except lifts that add weight to you: they go round on one belt, at the
 // weaker lift's weight, and the other does more reps (`planFor`).
 //
-// A programme is some of your workouts run so many times a week, for a number of
-// weeks or with no end: Next up only comes from the one you're on.
+// A programme is some of your workouts, for a number of weeks or with no end:
+// Next up only comes from the one you're on. How many times a week it comes round
+// isn't set: it's what your weeks of it have been (`perWeekOf`).
 
-import { differenceInCalendarWeeks, parseISO, startOfWeek } from 'date-fns'
+import { addDays, differenceInCalendarWeeks, parseISO, startOfWeek } from 'date-fns'
 import { EQUIPMENT, MUSCLES } from '../data/exercises'
 import type { Equipment, Exercise, LiftSummary, Muscle, Programme, ProgrammeRun, Routine, SetEntry, Workout } from '../data/types'
 import { isoDay } from './format'
@@ -1163,6 +1164,29 @@ export function doneThisWeek(p: Programme, routines: Routine[], workouts: Workou
   return run ? (sessionsByWeek(p, run, routines, workouts, now)[weekOfRun(run, now) - 1] ?? 0) : 0
 }
 
+/** the weeks `perWeekOf` goes by, at most: the latest two months of them */
+const PER_WEEK_WEEKS = 8
+
+/**
+ * How many times a week a programme comes round, from how you've done it: the middle of its latest whole weeks that
+ * had a session in them (up to eight, from its runs, the latest first). A week counts once it's over, and only if the
+ * run had it from Monday to Sunday, so a run started on a Thursday doesn't read as two a week; a week with nothing
+ * in it is a week off, not the plan. With no whole week yet, each of its workouts once a week.
+ */
+export function perWeekOf(p: Programme, routines: Routine[], workouts: Workout[], now: Date): number {
+  const weeks: number[] = []
+  const yesterday = isoDay(addDays(now, -1))
+  for (const run of [...p.runs].reverse()) {
+    const monday = parseISO(mondayOf(run.start))
+    const counts = sessionsByWeek(p, run, routines, workouts, now)
+    for (let k = counts.length - 1; k >= 0 && weeks.length < PER_WEEK_WEEKS; k--) {
+      const whole = isoDay(addDays(monday, 7 * k)) >= run.start && isoDay(addDays(monday, 7 * k + 6)) <= (run.end ?? yesterday)
+      if (whole && counts[k] > 0) weeks.push(counts[k])
+    }
+  }
+  return weeks.length ? Math.max(1, Math.round(median(weeks))) : Math.max(1, routinesOf(p, routines).filter((r) => r.items.length).length)
+}
+
 /**
  * The workout that's waited longest: one you haven't done yet first (in their order), then the one done longest ago.
  * With a programme, only its workouts, as long as it has one with something in it. Workouts newest first.
@@ -1198,12 +1222,12 @@ const HELPER = 0.5
 /**
  * What a week of a programme works: sets a week for each muscle, the most worked first, and the sets a week in all.
  * Every set of an exercise counts for its main muscle and half for each that helps, and each workout comes round as
- * often as the programme's sessions a week share out between its workouts (three workouts three times a week: once
- * each; four of them: three weeks in four).
+ * often as `perWeek` sessions share out between its workouts (three workouts three times a week: once each; four of
+ * them: three weeks in four).
  */
-export function musclesOf(p: Programme, routines: Routine[], exercises: Map<string, Exercise>): { list: { muscle: Muscle; sets: number }[]; total: number } {
+export function musclesOf(p: Programme, routines: Routine[], exercises: Map<string, Exercise>, perWeek: number): { list: { muscle: Muscle; sets: number }[]; total: number } {
   const own = routinesOf(p, routines).filter((r) => r.items.length)
-  const often = own.length ? p.perWeek / own.length : 0
+  const often = own.length ? perWeek / own.length : 0
   const sets = new Map<Muscle, number>()
   let total = 0
   for (const r of own)

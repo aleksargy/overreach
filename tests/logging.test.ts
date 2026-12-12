@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { BUILTIN_EXERCISES } from '../src/data/exercises'
-import type { Exercise, SetEntry, Workout, WorkoutExercise } from '../src/data/types'
+import type { Exercise, RoutineItem, SetEntry, Workout, WorkoutExercise } from '../src/data/types'
 import { beltMates, historyFor, planFor, targetFor, type Target } from '../src/lib/lift'
-import { beltCard, cardsOf, logRows, moveCard, pastOf, splitCard, tickOf, type BeltLift, type Row } from '../src/lib/logging'
+import { beltCard, cardsOf, changeText, changesOf, keptItems, logRows, moveCard, pastOf, splitCard, tickOf, type BeltLift, type Row } from '../src/lib/logging'
 
 const byId = new Map(BUILTIN_EXERCISES.map((e) => [e.id, e]))
 const bench = byId.get('bench-press')! // 6–10 reps, 2.5 kg steps
@@ -355,4 +355,64 @@ test('a set at another weight than planned goes by what’s been done at it toda
   ])
   // a lighter weight typed with nothing done at it yet: the best set today says how many, up to the top of the range
   assert.deepEqual(says(rowsFor(bench, [todo({ kg: 60, reps: 9, done: true }), todo({ kg: 55 }), todo()], straight)[1]), ['2', 55, 10])
+})
+
+test('keeping the changes: what today’s session would change in the workout it came from', () => {
+  const routine: RoutineItem[] = [
+    { exerciseId: 'pull-up', sets: 4 },
+    { exerciseId: 'barbell-row', sets: 3 },
+    { exerciseId: 'lat-pulldown', sets: 3 },
+    { exerciseId: 'face-pull', sets: 3, superset: 'x' },
+    { exerciseId: 'barbell-curl', sets: 3, superset: 'x' },
+  ]
+  // a lift in the logger with its sets, done or not, and a warm-up or two in front of them
+  const today = (exerciseId: string, sets: number, superset?: string, warm = 0): WorkoutExercise => ({
+    id: `we${n++}`,
+    exerciseId,
+    superset,
+    sets: [...Array.from({ length: warm }, () => todo({ kind: 'warmup' })), ...Array.from({ length: sets }, () => todo())],
+  })
+  // the workout as it stands, warm-ups and all: nothing to keep
+  assert.deepEqual(
+    changesOf(
+      routine,
+      routine.map((it) => today(it.exerciseId, it.sets, it.superset, 1)),
+    ),
+    [],
+  )
+  // a fourth set of face pulls, a lateral raise at the end, and the pulldown down to a warm-up: taken out
+  const more = [
+    today('pull-up', 4),
+    today('barbell-row', 3),
+    today('lat-pulldown', 0, undefined, 1),
+    today('face-pull', 4, 'x'),
+    today('barbell-curl', 3, 'x'),
+    today('lateral-raise', 3),
+  ]
+  assert.deepEqual(changesOf(routine, more), [
+    { exerciseId: 'face-pull', sets: [3, 4] },
+    { exerciseId: 'lateral-raise', added: 3 },
+    { exerciseId: 'lat-pulldown', removed: true },
+  ])
+  assert.deepEqual(changesOf(routine, more).map(changeText), ['3 → 4 sets', 'Added · 3 sets', 'Taken out'])
+  // kept, that's the workout from then on
+  assert.deepEqual(keptItems(more), [
+    { exerciseId: 'pull-up', sets: 4 },
+    { exerciseId: 'barbell-row', sets: 3 },
+    { exerciseId: 'face-pull', sets: 4, superset: 'x' },
+    { exerciseId: 'barbell-curl', sets: 3, superset: 'x' },
+    { exerciseId: 'lateral-raise', sets: 3 },
+  ])
+  // the curls done first: they moved, not the four they went past, and the face pulls are on their own now
+  const curlsFirst = [today('barbell-curl', 3, 'x'), today('pull-up', 4), today('barbell-row', 3), today('lat-pulldown', 3), today('face-pull', 3, 'x')]
+  assert.deepEqual(
+    changesOf(routine, curlsFirst).map((c) => [c.exerciseId, changeText(c)]),
+    [
+      ['barbell-curl', 'Moved · No superset'],
+      ['face-pull', 'No superset'],
+    ],
+  )
+  // the row and the pulldown done in turns
+  const turns = [today('pull-up', 4), today('barbell-row', 3, 'y'), today('lat-pulldown', 3, 'y'), today('face-pull', 3, 'x'), today('barbell-curl', 3, 'x')]
+  assert.deepEqual(changesOf(routine, turns).map(changeText), ['Superset', 'Superset'])
 })

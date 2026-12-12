@@ -150,13 +150,12 @@ export const SAMPLE_ROUTINES: Routine[] = [
 ]
 
 /**
- * The sample lifter's programme: their four workouts, three times a week for ten weeks, started four weeks before
+ * The sample lifter's programme: their four workouts for ten weeks, about three a week, started four weeks before
  * today (the world gives it its run). On sample data only.
  */
 export const SAMPLE_PROGRAMME: Omit<Programme, 'runs'> = {
   id: 'p-sample',
   name: 'Push pull legs',
   routineIds: SAMPLE_ROUTINES.map((r) => r.id),
-  perWeek: 3,
   weeks: 10,
 }
