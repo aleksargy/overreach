@@ -3,6 +3,7 @@
 // be put in one frame and drawn together, with no map underneath: the streets run most come out brightest.
 
 import type { Activity } from '../data/types'
+import type { Streets } from './fog'
 import { KY, kxAt } from './ghost'
 
 export interface RunMap {
@@ -189,6 +190,53 @@ export function runWorldOf(activities: Activity[]): RunWorld | undefined {
 /** A point on the world map back in latitude and longitude. */
 export function fromWorld(x: number, y: number): [number, number] {
   return [(Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180) / Math.PI, x * 360 - 180]
+}
+
+/** A square of Vienna's streets on the world map: its stretches one after another, x0, y0, x1, y1, …, where each starts. */
+export interface StreetTile {
+  xy: Float64Array
+  /** where each stretch's points start, with one past the last at the end */
+  starts: Int32Array
+  box: Box
+}
+
+/** the side of a square of streets (m): the map only draws the squares in view */
+const STREET_TILE_M = 2000
+
+/**
+ * Vienna's streets, as fog of war has them (src/lib/fog.ts), on the world map: put back into latitude and longitude
+ * from where they're measured, the way a run's outline is (`onWorld`), so the two meet at street level. In squares by
+ * where each stretch starts.
+ */
+export function streetsOnWorld(net: Pick<Streets, 'at' | 'xy' | 'starts'>, side = STREET_TILE_M): StreetTile[] {
+  const [lat0, lon0] = net.at
+  const kx = kxAt(lat0)
+  const squares = new Map<string, number[]>()
+  for (let s = 0; s + 1 < net.starts.length; s++) {
+    const i = 2 * net.starts[s]
+    const key = `${Math.floor(net.xy[i] / side)} ${Math.floor(net.xy[i + 1] / side)}`
+    const list = squares.get(key)
+    if (list) list.push(s)
+    else squares.set(key, [s])
+  }
+  return [...squares.values()].map((stretches) => {
+    const starts = new Int32Array(stretches.length + 1)
+    let n = 0
+    stretches.forEach((s, k) => {
+      starts[k] = n
+      n += net.starts[s + 1] - net.starts[s]
+    })
+    starts[stretches.length] = n
+    const xy = new Float64Array(2 * n)
+    let j = 0
+    for (const s of stretches)
+      for (let i = net.starts[s]; i < net.starts[s + 1]; i++) {
+        const [x, y] = toWorld(lat0 + net.xy[2 * i + 1] / KY, lon0 + net.xy[2 * i] / kx)
+        xy[j++] = x
+        xy[j++] = y
+      }
+    return { xy, starts, box: boxOf(xy) }
+  })
 }
 
 /** the size of a tile of the finer outlines (degrees), as scripts/countries.mjs cuts them */
