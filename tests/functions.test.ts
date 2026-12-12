@@ -1,5 +1,5 @@
 // The deployed functions end to end: real request handling and a local Netlify
-// Blobs server, with Garmin's host answered by the fake.
+// Blobs server, with Garmin's host (and the weather and map services) answered by the fake.
 
 import { BlobsServer } from '@netlify/blobs/server'
 import assert from 'node:assert/strict'
@@ -7,9 +7,11 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
+import { OVERPASS } from '../netlify/lib/coast'
 import { fakeGarmin } from './fake-garmin'
 
-const fake = fakeGarmin({ years: 0.4 })
+// by the sea, so the map service has a coast to answer with
+const fake = fakeGarmin({ years: 0.4, seaside: true })
 const server = new BlobsServer({ directory: mkdtempSync(join(tmpdir(), 'blobs-')), token: 'local' })
 const realFetch = globalThis.fetch
 const PASS = 'correct horse battery staple'
@@ -20,7 +22,7 @@ before(async () => {
   process.env.NETLIFY_BLOBS_CONTEXT = Buffer.from(JSON.stringify({ edgeURL: url, uncachedEdgeURL: url, siteID: 'site', token: 'local' })).toString('base64')
   process.env.GARMIN_PERSONAL_API_KEY = 'personal-api-key'
   process.env.OVERREACH_PASSPHRASE = PASS
-  const faked = ['https://personal.connectapi.garmin.com', 'https://archive-api.open-meteo.com', 'https://api.open-meteo.com']
+  const faked = ['https://personal.connectapi.garmin.com', 'https://archive-api.open-meteo.com', 'https://api.open-meteo.com', ...OVERPASS.map((u) => new URL(u).origin)]
   globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) =>
     faked.some((host) => String(input instanceof Request ? input.url : input).startsWith(host)) ? fake.fetch(input, init) : realFetch(input, init)) as typeof fetch
 })
@@ -121,4 +123,24 @@ test('syncs to the end, then serves the data, streams and status', async () => {
   const shapes = JSON.stringify(status.body.shapes)
   assert.match(shapes, /"lastNightAvg":"number"/)
   assert.doesNotMatch(shapes, /78400|Easy run/)
+})
+
+test('serves the coast sync fetched for the run map, a cell at a time, behind the passphrase', async () => {
+  const get = async (query: string, pass = PASS) => {
+    const mod = (await import('../netlify/functions/coast.ts')) as { default: (req: Request) => Promise<Response> }
+    return mod.default(new Request(`https://overreach.test/api/coast${query}`, { headers: { 'x-overreach-key': pass } }))
+  }
+  // the sync above fetched the cells round the seafront
+  const res = await get('?cell=50.5_-0.5')
+  assert.equal(res.status, 200)
+  assert.equal(res.headers.get('content-type'), 'text/plain; charset=utf-8')
+  // kept on the phone, and by nothing between
+  assert.equal(res.headers.get('cache-control'), 'private, max-age=604800')
+  const text = await res.text()
+  assert.ok(text.startsWith('0.00001 0.00001 -0.5 50.5\n') && text.split('\n').length > 3)
+  // a cell it hasn't fetched, a name that isn't a cell, and no passphrase
+  assert.equal((await get('?cell=10.0_10.0')).status, 404)
+  assert.equal((await get('?cell=../state')).status, 400)
+  assert.equal((await get('')).status, 400)
+  assert.equal((await get('?cell=50.5_-0.5', 'guess')).status, 401)
 })

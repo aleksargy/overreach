@@ -16,6 +16,7 @@ iPhone (PWA, IndexedDB)  ⇄  Netlify Functions (passphrase)  ⇄  Garmin Person
 - The Garmin key lives only in the server functions, and every request needs your passphrase.
 - What you type (matches, workouts, weigh-ins) is copied to the server, so a new phone gets it back on its first sync.
 - The running analysis is worked out in the browser from small per-run summaries the server makes during sync.
+- Besides Garmin, the server asks two free services for what the runs need, and sends them only rough places: Open-Meteo for each run's weather (the start rounded to about 10 km, and the dates), and OpenStreetMap's Overpass API for the coast and borders the run map draws close in (a 0.5° box, about 55 km, once for each place you've run).
 
 `CLAUDE.md` has the details: architecture, sync, design rules and conventions. `docs/` has the decisions behind them, the Garmin API notes and the roadmap.
 
@@ -111,6 +112,7 @@ GitHub Actions does the deploying, so a deploy only happens after the checks pas
 ## Map data
 
 - Country lines: [Natural Earth](https://www.naturalearthdata.com/), public domain (`src/data/countries.txt` and `src/data/countries-10m/`, from `scripts/countries.mjs`).
+- The run map's coast and borders close in: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, under the Open Database License (fetched by the server through the Overpass API during sync, kept in Blobs as `coast/<cell>`, and credited on the map while they're drawn).
 - Vienna's streets: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, under the Open Database License (`src/data/vienna.txt`, from `scripts/vienna.mjs` through the Overpass API).
 - Vienna's districts: Stadt Wien – [data.wien.gv.at](https://data.wien.gv.at), CC BY 4.0 (in the same file).
 

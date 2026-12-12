@@ -1,6 +1,7 @@
 // Local stand-in for the Netlify functions: the real handlers and a local Blobs
 // store, so the app can be worked on without deploying. Vite proxies /api here.
-//   npm run dev:api    a fake Garmin with a year of generated history (passphrase "dev")
+//   npm run dev:api    a fake Garmin with a year of generated history (passphrase "dev");
+//                      `-- --seaside` puts its runs along a made-up seafront, with a coast for the run map
 //   npm run dev:real   your real Garmin account, with the key from .env.local through
 //                      varlock and a store of its own, so real data never mixes with fake
 // Only this Mac can reach it: it listens on 127.0.0.1. `--port` and `--blobs <dir>`
@@ -8,6 +9,7 @@
 import { BlobsServer } from '@netlify/blobs/server'
 import { existsSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { OVERPASS } from '../netlify/lib/coast'
 import { fakeGarmin } from '../tests/fake-garmin'
 
 const arg = (name: string) => process.argv[process.argv.indexOf(name) + 1]
@@ -28,11 +30,11 @@ process.env.OVERREACH_PASSPHRASE ??= 'dev'
 
 let banner = 'your real Garmin account'
 if (!real) {
-  const fake = fakeGarmin({ now: new Date(), years: 1 })
+  const fake = fakeGarmin({ now: new Date(), years: 1, seaside: process.argv.includes('--seaside') })
   process.env.GARMIN_PERSONAL_API_KEY ??= 'fake-key'
   const realFetch = globalThis.fetch
-  // Garmin and the weather service both answer from the fake, so this works offline
-  const faked = ['https://personal.connectapi.garmin.com', 'https://archive-api.open-meteo.com', 'https://api.open-meteo.com']
+  // Garmin, the weather service and the map service all answer from the fake, so this works offline
+  const faked = ['https://personal.connectapi.garmin.com', 'https://archive-api.open-meteo.com', 'https://api.open-meteo.com', ...OVERPASS.map((u) => new URL(u).origin)]
   globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) =>
     faked.some((host) => String(input instanceof Request ? input.url : input).startsWith(host)) ? fake.fetch(input, init) : realFetch(input, init)) as typeof fetch
   banner = `a fake Garmin with ${fake.activities.length} activities`
