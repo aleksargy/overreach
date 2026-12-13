@@ -987,12 +987,12 @@ test('a set with no weight on a lift with weight on it is bodyweight', () => {
 
 test('a lift learns your range from when you don’t do what it says, and its shape from how you do it', () => {
   const press = byId.get('overhead-press')! // comes with 5–8, 2.5 kg steps
-  // weeks oldest first: the working weight, and the weakest set there
-  const weeks = (...w: [number, number][]) => w.map(([kg, r], i) => session(press, 7 * (w.length - 1 - i), [set(kg, r + 2), set(kg, r + 1), set(kg, r)]))
+  // weeks oldest first: the working weight, and the first set there, the others a rep down each as they usually go
+  const weeks = (...w: [number, number][]) => w.map(([kg, r], i) => session(press, 7 * (w.length - 1 - i), [set(kg, r), set(kg, r - 1), set(kg, r - 2)]))
   const range = (...w: [number, number][]) => habitsOf(press, historyFor(press.id, weeks(...w))).repRange
   // doing what it says changes nothing: up from the top of the range, and staying under it
   assert.deepEqual(range([40, 6], [40, 7], [40, 8], [42.5, 6], [42.5, 7]), [5, 8])
-  // up before the range said, from a weakest set of 6: that's the top now
+  // up before the range said, from a first set of 6: that's the top now
   assert.deepEqual(range([40, 5], [40, 6], [42.5, 5], [42.5, 6]), [3, 6])
   // kept the weight after a week at the top, and again: the top is past each
   assert.deepEqual(range([40, 7], [40, 8], [40, 9], [40, 10], [42.5, 8]), [7, 10])
@@ -1040,11 +1040,42 @@ test('a set usually gives up a rep to the one before it, or what your sessions s
   assert.equal(fallOf(bench, historyFor(bench.id, [session(bench, 0, [set(40, 12), set(50, 8), set(60, 5)])])), 1)
 })
 
-test('at a new weight each set aims for what your sets usually give up to the next more than the last', () => {
-  // sets that go 14, 12, 10 at 60: 62.5 says about 8 for the last, and the sets before it two more each
-  const falling = [3, 10, 17].map((d) => session(bench, d, [set(60, 14), set(60, 12), set(60, 10)]))
-  const t = next(bench, ...falling)
-  assert.deepEqual([t.move, t.kg, t.count, counts(t)], ['up', 62.5, 8, [12, 10, 8]])
+test('the range is your first set’s, and each set after it is expected to give up what your sets usually do', () => {
+  // sets that go 10, 8, 6 at 60, two down a set as they always do, are at the top of 6–10: the first set decides
+  const falling = [10, 17].map((d) => session(bench, d, [set(60, 10), set(60, 8), set(60, 6)]))
+  const t = next(bench, ...falling, session(bench, 3, [set(60, 10), set(60, 8), set(60, 6)]))
+  // 62.5 says about 8 for the first set, and each after it two fewer
+  assert.deepEqual([t.move, t.kg, t.count, counts(t)], ['up', 62.5, 8, [8, 6, 4]])
+  // and a set after it that gave up more than usual doesn't hold the weight back: you go up from your first set
+  const short = next(bench, ...falling, session(bench, 3, [set(60, 10), set(60, 8), set(60, 5)]))
+  assert.deepEqual([short.move, short.kg, counts(short)], ['up', 62.5, [8, 6, 4]])
+  // with sets that come out level, it's every set: one falling short is the one that aims for another rep
+  const level = [10, 17].map((d) => session(bench, d, [set(60, 10), set(60, 10), set(60, 10)]))
+  const shortLevel = next(bench, ...level, session(bench, 3, [set(60, 10), set(60, 10), set(60, 8)]))
+  assert.deepEqual([shortLevel.move, shortLevel.kg, shortLevel.count, counts(shortLevel), shortLevel.note], ['more', 60, 9, [10, 10, 9], '+1 rep'])
+  // short of the top, the first set aims for one more and the others for what they did
+  const building = next(bench, ...falling, session(bench, 3, [set(60, 8), set(60, 6), set(60, 4)]))
+  assert.deepEqual([building.move, building.count, counts(building)], ['more', 9, [9, 6, 4]])
+  // or, one that gave up more than usual, for the usual under what the first did
+  const slipped = next(bench, ...falling, session(bench, 3, [set(60, 8), set(60, 6), set(60, 2)]))
+  assert.deepEqual(counts(slipped), [9, 6, 4])
+  // weeks oldest first, a week apart: the weight, and each set's reps
+  const weekly = (...w: [number, number[]][]) =>
+    historyFor(
+      bench.id,
+      w.map(([kg, reps], i) =>
+        session(
+          bench,
+          7 * (w.length - 1 - i),
+          reps.map((r) => set(kg, r)),
+        ),
+      ),
+    )
+  // up a step once the first set made the top, with sets going down two a time: that's doing what it says, so the
+  // range stays (read from the weakest set it came down to 2–6, as Alex's chin-ups' did to 1–4)
+  assert.deepEqual(habitsOf(bench, weekly([60, [8, 6, 4]], [60, [9, 7, 5]], [60, [10, 8, 6]], [62.5, [8, 6, 4]], [62.5, [9, 7, 5]])).repRange, [6, 10])
+  // a week on other equipment, at half the weight, says nothing: going back up from it isn't going up early
+  assert.deepEqual(habitsOf(bench, weekly([60, [10, 9, 8]], [30, [8, 7, 6]], [60, [10, 9, 8]], [62.5, [8, 7, 6]])).repRange, [6, 10])
 })
 
 test('your curve: how many reps a change of weight is worth, learned from your sets wherever the weight moved', () => {
