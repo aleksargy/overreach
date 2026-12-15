@@ -152,7 +152,7 @@ function Fitness({ m }: { m: RunModel }) {
 
 const SHORT_NAME = ['1 km', '5 km', '10 km', 'Half', 'Marathon']
 
-/** Your fastest time over each distance in the last year, a small tile each. One set in the last month is new, in sage. */
+/** Your fastest time over each distance in the last year and in any race, a small tile each. One set in the last month is new, in sage. */
 function Bests({ runs, news }: { runs: Activity[]; news?: Standout }) {
   const w = useWorld()
   const list = useMemo(() => bestsOf(runs, racesIn(w.activities, w.profile.race)), [runs, w])

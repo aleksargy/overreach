@@ -150,20 +150,21 @@ export interface Best {
 }
 
 /**
- * Your best time over each distance in the summaries on hand (a year of runs),
- * shortest first; distances you haven't covered are left out. A race counts at
- * its finish time over the distance it was, since a watch measures a course
- * long and would hand you a faster one.
+ * Your best time over each distance in the summaries on hand (a year of runs, and every race), shortest first;
+ * distances you haven't covered are left out. A race counts like any run, at its fastest stretch of the distance,
+ * not its finish time: the finish is over the few hundred metres more you ran (Alex, 15 Dec, on Málaga's 42.7 km).
+ * One with no stretch of the distance in it (the watch measured it a little short, or it hasn't been read yet) was
+ * still the distance, and counts at its finish.
  */
 export function bestsOf(runs: Activity[], races: Activity[] = []): Best[] {
   const out: Best[] = []
   BEST_M.forEach((m, k) => {
     let best: Best | undefined
-    const take = (a: Activity, sec: number) => {
+    for (const a of runs) {
+      const raced = (a.distanceM ?? 0) >= m * 0.985 && (a.distanceM ?? 0) <= m * 1.06 && races.includes(a)
+      const sec = a.run?.bestD?.[k] || (raced ? a.durationS : 0)
       if (sec > 0 && (!best || sec < best.s)) best = { k, s: Math.round(sec), id: a.id, date: a.start }
     }
-    const raced = (a: Activity) => (a.distanceM ?? 0) >= m * 0.985 && (a.distanceM ?? 0) <= m * 1.06 && races.some((r) => r.id === a.id)
-    for (const a of runs) take(a, raced(a) ? a.durationS : (a.run?.bestD?.[k] ?? 0))
     if (best) out.push(best)
   })
   return out

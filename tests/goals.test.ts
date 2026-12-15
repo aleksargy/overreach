@@ -69,11 +69,12 @@ test('how a goal is going: your best set since it was set, done once you lift it
   const run = { start: '2026-11-16' }
   const goal = { exerciseId: squat.id, kg: 82.5, reps: 6, from: { kg: 80, reps: 6 }, set: '2026-11-22', by }
   const before = on(squat, '2026-11-16', [set(80, 6), set(80, 6)])
-  // not done since it was set: where it stood
-  assert.deepEqual(goalProgress(goal, squat, historyOf(squat, before), run, now), { now: { kg: 80, reps: 6 }, share: 0, done: false, pace: undefined })
-  // 82.5 × 5 is a little way there; 82.5 × 6 is it
+  // not done since it was set: where it stood, a step under the goal, which is most of the way there
+  const stood = goalProgress(goal, squat, historyOf(squat, before), run, now)
+  assert.deepEqual([stood.now, Math.round(stood.share * 100), stood.done, stood.pace], [{ kg: 80, reps: 6 }, 85, false, undefined])
+  // 82.5 × 5 is a little closer; 82.5 × 6 is it
   const closer = goalProgress(goal, squat, historyOf(squat, before, on(squat, '2026-11-23', [set(82.5, 5)])), run, now)
-  assert.deepEqual([closer.now, Math.round(closer.share * 100), closer.done], [{ kg: 82.5, reps: 5 }, 8, false])
+  assert.deepEqual([closer.now, Math.round(closer.share * 100), closer.done], [{ kg: 82.5, reps: 5 }, 86, false])
   assert.equal(goalProgress(goal, squat, historyOf(squat, before, on(squat, '2026-11-30', [set(82.5, 6)])), run, now).done, true)
   // three weeks at 80 × 6: behind; 80 × 7, × 8 heading past it: on pace (and the bar full, though 82.5 isn't lifted yet)
   const three = new Date(2026, 11, 14, 12)
@@ -84,6 +85,18 @@ test('how a goal is going: your best set since it was set, done once you lift it
   assert.deepEqual([going.pace, going.share, going.done], ['on', 1, false])
   // and not before three weeks have gone by
   assert.equal(goalProgress(goal, squat, historyOf(squat, before, ...rising), run, new Date(2026, 11, 7, 20)).pace, undefined)
+})
+
+test('the bar is how close the goal is: a rep short reads most of the way, and one set far off starts where the lift stood', () => {
+  const run = { start: '2026-11-16' }
+  // +12.5 × 9 to +20 × 8 with 80 kg of you, and +20 × 7 now: from where it stood that was half the bar, a rep short
+  const chins = { exerciseId: pullUp.id, kg: 20, reps: 8, from: { kg: 12.5, reps: 9 }, set: '2026-11-16', by }
+  const rep = goalProgress(chins, pullUp, historyOf(pullUp, on(pullUp, '2026-11-20', [set(20, 7)])), run, now, 80)
+  assert.equal(Math.round(rep.share * 100), 87)
+  // 75 × 5 to 100 × 5 is more than a fifth: empty where it stood, and halfway at 87.5 × 5
+  const squats = { exerciseId: squat.id, kg: 100, reps: 5, from: { kg: 75, reps: 5 }, set: '2026-11-16', by }
+  assert.equal(goalProgress(squats, squat, historyOf(squat), run, now).share, 0)
+  assert.equal(Math.round(goalProgress(squats, squat, historyOf(squat, on(squat, '2026-11-20', [set(87.5, 5)])), run, now).share * 100), 50)
 })
 
 test('goals go on a programme’s lifts with weight on them; each workout’s first is suggested; they’re aimed at its last day', () => {

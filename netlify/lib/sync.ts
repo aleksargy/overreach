@@ -27,7 +27,7 @@ import { detailOf, foldHrv, foldSleep, foldSummaries, foldWeight, hrProfile, lis
 import { weatherFor } from './weather'
 
 export const HISTORY_DAYS = 730
-/** runs this recent get read for the running analysis: a year is plenty, and it spares Garmin a download per older run */
+/** runs this recent get read for the running analysis: a year is plenty, and it spares Garmin a download per older run. Races are read whenever they were, for their best times */
 export const RUN_DAYS = 365
 const RECENT_DAYS = 14
 /** sleep stages only matter for recent months; older nights keep the duration from the daily summary */
@@ -79,6 +79,8 @@ export interface SyncState {
   coastRetryAt?: string
   /** runs stored before the running analysis existed have been queued for it */
   runsQueued?: boolean
+  /** races older than RUN_DAYS have been queued for their summary */
+  racesQueued?: boolean
   /** the HEALTH_MAPPING the stored days were read with; missing means the first one */
   healthMapping?: number
   /** the ACTIVITY_MAPPING the stored activities were read with; missing means the first one */
@@ -205,13 +207,20 @@ async function step({ kv, api, budgetMs, forceRecent = false, historyDays = HIST
   let added = 0
   let oldestSeen: string | undefined
   const wantsFit = (a: GarminActivity) =>
-    a.hasStream && ((a.sport === 'football' && !a.football) || (a.sport === 'run' && !a.run && Date.parse(a.start) >= runCutoff)) && !state.pending.includes(a.id)
+    a.hasStream &&
+    ((a.sport === 'football' && !a.football) || (a.sport === 'run' && !a.run && (Date.parse(a.start) >= runCutoff || a.kind === 'race'))) &&
+    !state.pending.includes(a.id)
   const detailCutoff = now.getTime() - DETAIL_DAYS * 86_400_000
   const wantsDetail = (a: GarminActivity) =>
     a.hasStream && (a.sport === 'run' || a.sport === 'football') && !a.detailRead && Date.parse(a.start) >= detailCutoff && !state.details?.includes(a.id)
   if (!state.runsQueued) {
     for (const a of Object.values(data.activities).sort((x, y) => y.start.localeCompare(x.start))) if (a.sport === 'run' && wantsFit(a)) state.pending.push(a.id)
     state.runsQueued = true
+  }
+  if (!state.racesQueued) {
+    // races are read whenever they were, for their best times: before 15 Dec only the last year's were
+    for (const a of Object.values(data.activities)) if (a.sport === 'run' && a.kind === 'race' && wantsFit(a)) state.pending.push(a.id)
+    state.racesQueued = true
   }
   if ((state.healthMapping ?? 1) < HEALTH_MAPPING) {
     // the days were read by an older mapping that missed fields: read them again
@@ -305,8 +314,10 @@ async function step({ kv, api, budgetMs, forceRecent = false, historyDays = HIST
       const a = data.activities[id]
       if (a?.garminId) {
         try {
-          const stream = streamFromFit(fitFromDownload(await api.bytes(`/download-service/files/activity/${a.garminId}`)), id, a.sport)
-          await kv.set(`stream/${id}`, stream)
+          // one opened in the app already has its stream stored
+          const stored = await kv.get<Stream>(`stream/${id}`)
+          const stream = stored ?? streamFromFit(fitFromDownload(await api.bytes(`/download-service/files/activity/${a.garminId}`)), id, a.sport)
+          if (!stored) await kv.set(`stream/${id}`, stream)
           if (a.sport === 'run') {
             const run = summariseRun(stream)
             if (run) data.activities[id] = { ...a, run }

@@ -43,6 +43,8 @@ const MOVING = 0.8
 /** ghosts raced at once, and courses offered for one run */
 const GHOSTS = 8
 const COURSES = 3
+/** a stretch sharing this much of a longer one is the same course */
+const SAME = 0.75
 
 /** metres a degree of latitude, and of longitude at a latitude: what an outline's metres are measured in */
 export const KY = 110_540
@@ -275,25 +277,31 @@ export function stretchesOf(a: Activity, activities: Activity[]): Stretch[] {
 
 /**
  * The stretches worth racing on this run, longest first: each with every ghost
- * that ran all of it. A shorter one is only offered when it brings in more
- * ghosts than a longer one over the same ground can race.
+ * that ran all of it. Stretches over much the same ground are one course, raced
+ * over the part they all ran, so a run gets a second course only where it went
+ * somewhere else with someone (Alex, 15 Dec, on 7.8 km with one run, 7.1 km with
+ * seven and 6.6 km with eight: "once is enough for segments so similar").
  */
 export function coursesOf(a: Activity, activities: Activity[]): Course[] {
   const stretches = stretchesOf(a, activities)
   const needed = stretchNeeded(a.distanceM ?? 0)
-  const spans: { from: number; to: number }[] = []
-  for (const s of [...stretches].sort((x, y) => y.to - y.from - (x.to - x.from)))
-    if (!spans.some((c) => Math.abs(c.from - s.from) <= 300 && Math.abs(c.to - s.to) <= 300)) spans.push({ from: s.from, to: s.to })
-  const courses: (Course & { all: number })[] = []
-  for (const span of spans) {
-    const all = stretches.filter((s) => s.from <= span.from + ROUTE_STEP && s.to >= span.to - ROUTE_STEP)
-    const over = (c: Course) => Math.min(c.to, span.to) - Math.max(c.from, span.from) >= 0.8 * (span.to - span.from)
-    if (courses.some((c) => over(c) && (c.all >= all.length || c.all >= GHOSTS))) continue
+  // longest first, each stretch joins the first course it mostly shares, which then narrows to what both ran
+  const groups: { from: number; to: number; longest: number }[] = []
+  for (const s of [...stretches].sort((x, y) => y.to - y.from - (x.to - x.from))) {
+    const g = groups.find((g) => Math.min(g.to, s.to) - Math.max(g.from, s.from) >= Math.max(SAME * g.longest, needed))
+    if (g) {
+      g.from = Math.max(g.from, s.from)
+      g.to = Math.min(g.to, s.to)
+    } else groups.push({ from: s.from, to: s.to, longest: s.to - s.from })
+  }
+  const courses: Course[] = []
+  for (const g of groups) {
+    const all = stretches.filter((s) => s.from <= g.from + ROUTE_STEP && s.to >= g.to - ROUTE_STEP)
     const from = Math.max(...all.map((s) => s.from))
     const to = Math.min(...all.map((s) => s.to))
-    if (to - from >= needed) courses.push({ from, to, ghosts: all.slice(0, GHOSTS), all: all.length })
+    if (to - from >= needed) courses.push({ from, to, ghosts: all.slice(0, GHOSTS) })
   }
-  return courses.slice(0, COURSES).map(({ from, to, ghosts }) => ({ from, to, ghosts }))
+  return courses.sort((x, y) => y.to - y.from - (x.to - x.from)).slice(0, COURSES)
 }
 
 /** How far along its own run the ghost was where you were `m` metres along yours. */

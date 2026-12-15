@@ -120,13 +120,20 @@ export function nudge(g: LiftGoal, ex: Exercise, d: -1 | 1, bodyKg?: number): Li
 export interface GoalProgress {
   /** your best set since the goal was set (in the run), or where the lift stood if it's not been done since */
   now: { kg: number; reps: number }
-  /** how far that is from where it stood to the goal, by estimated one-rep max, 0 to 1 */
+  /** how close that is to the goal by estimated one-rep max, 0 to 1: full at the goal, empty a fifth under it (NEAR), or where the lift stood when it was set if that was further */
   share: number
   /** a set at the goal's weight for its reps, or more, since it was set */
   done: boolean
   /** where the weekly bests since it was set are heading against it, once there are three weeks of them */
   pace?: 'on' | 'behind'
 }
+
+/**
+ * The goal bar fills over this much under a goal, by estimated one-rep max. From where the lift stood, a goal two
+ * reps on had each rep take half the bar: Alex, 15 Dec, a rep short of +20 × 8 on his chin-ups with the bar half
+ * full, "im like one rep away … and the progress bar is so far". Now a rep short reads most of the way there.
+ */
+const NEAR = 0.2
 
 /** How a goal is going in a run, as of `now`. */
 export function goalProgress(g: LiftGoal, ex: Exercise, history: ExerciseSession[], run: ProgrammeRun, now: Date, bodyKg?: number): GoalProgress {
@@ -146,7 +153,8 @@ export function goalProgress(g: LiftGoal, ex: Exercise, history: ExerciseSession
   const points = [{ ...g.from, max: start, date: `${g.set}T12:00:00` }, ...since]
   const pace =
     done || since.length < 3 || differenceInCalendarDays(now, parseISO(g.set)) < 21 ? undefined : fit(points).at(Date.parse(`${g.by}T12:00:00`)) >= end - 1e-9 ? 'on' : 'behind'
-  return { now: { kg: at.kg, reps: at.reps }, share: Math.min(1, Math.max(0, (at.max - start) / (end - start))), done, pace }
+  const empty = Math.min(start, end * (1 - NEAR))
+  return { now: { kg: at.kg, reps: at.reps }, share: Math.min(1, Math.max(0, (at.max - empty) / (end - empty))), done, pace }
 }
 
 /** Every lift with weight on it in a programme, once each, in the order they come round: the ones a goal can go on. */
