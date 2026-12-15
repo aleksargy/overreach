@@ -143,7 +143,7 @@ test('ghosts are your earlier runs on the same route the same way round, matched
   assert.ok(Math.abs(vsLong[25].s - 19.8) < 2, `halfway ${vsLong[25].s}`)
 })
 
-test('ghosts race you over the stretches you both ran, when they are long enough', () => {
+test('ghosts race you over the stretches you both ran, when they are long enough, and much the same stretch once', () => {
   const on = (day: number) => `2026-10-${day}T09:00:00`
   const streams = {
     // you: 4 km east, then 2 km north
@@ -207,17 +207,17 @@ test('ghosts race you over the stretches you both ran, when they are long enough
   const you = summed('you', 24)
   const runs = [you, summed('south', 20), summed('joined', 19), summed('short', 18), summed('same', 17), summed('back', 16)]
   const courses = coursesOf(you, runs)
-  // the whole run with the one that ran all of it; from 1 km with the one that joined there too; the first 4 km with the one that turned south
+  // all of it and the last 5 km are much the same ground: one course, from where the one that joined came in, with both;
+  // the first 4 km, where the one that turned south went, is somewhere else
   assert.deepEqual(
     courses.map((c) => [Math.round(c.from / 100) / 10, Math.round(c.to / 100) / 10, c.ghosts.map((g) => g.a.id)]),
     [
-      [0, 6, ['same']],
       [1, 6, ['joined', 'same']],
       [0, 4, ['south', 'same']],
     ],
   )
   // over the stretch from 1 km, both clocks start where it does: 5000/3.4 − 5000/3.6 = 81.7 s at the end
-  const joined = courses[1]
+  const joined = courses[0]
   const gap = gapTo(pathOf(streams.you)!, pathOf(streams.joined)!, joined.ghosts[0], joined)
   assert.ok(Math.abs(gap[0].s) < 1 && Math.abs(gap[gap.length - 1].s - 81.7) < 2, `gap ${gap[0].s} to ${gap[gap.length - 1].s}`)
 })

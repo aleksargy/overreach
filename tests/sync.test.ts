@@ -147,7 +147,7 @@ test('a first sync walks the full history, then reports up to date', async () =>
   assert.ok(await kv.get<Stream>(`stream/${games[0].id}`))
   assert.equal(state.pending.length, 0)
 
-  // runs from the last year were read for the running analysis, weather and all; older ones weren't
+  // runs from the last year were read for the running analysis, weather and all; older ones weren't, but for a race
   const runs = Object.values(data.activities).filter((a) => a.sport === 'run')
   const yearAgo = fake.now.getTime() - RUN_DAYS * 86_400_000
   const recentRuns = runs.filter((a) => Date.parse(a.start) >= yearAgo)
@@ -158,8 +158,13 @@ test('a first sync walks the full history, then reports up to date', async () =>
     assert.equal(a.run.best.length, BEST_S.length)
     assert.equal(typeof a.run.tempC, 'number')
   }
-  assert.ok(runs.some((a) => Date.parse(a.start) < yearAgo))
-  assert.ok(runs.filter((a) => Date.parse(a.start) < yearAgo).every((a) => !a.run))
+  const older = runs.filter((a) => Date.parse(a.start) < yearAgo)
+  assert.ok(
+    older.some((a) => a.kind === 'race' && a.run?.bestD?.[1]),
+    'the old race has its best times',
+  )
+  assert.ok(older.filter((a) => a.kind !== 'race').length > 20)
+  assert.ok(older.filter((a) => a.kind !== 'race').every((a) => !a.run))
   assert.equal(state.weather, undefined)
 
   // health: two years of days from the nested v2 summaries; sleep only for recent months, which the summaries don't carry

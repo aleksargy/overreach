@@ -38,7 +38,7 @@ test('boils a run down to minutes of pace, heart rate and grade, plus best effor
   assert.equal(s.bestD![0], 250)
 })
 
-test('keeps a run’s fastest time over each distance, by the clock, and a race at its finish time', () => {
+test('keeps a run’s fastest time over each distance, by the clock, a race’s too', () => {
   // 6.8 km on a watch that logs every 4 s: 2.4 km at 3 m/s, a 90 s stop, 3.2 km at 4 m/s, then 1.2 km at 3 m/s
   const dt = 4
   const d: number[] = [0]
@@ -60,18 +60,19 @@ test('keeps a run’s fastest time over each distance, by the clock, and a race 
   const run = (id: string, start: string, distanceM: number, durationS: number, bestD: number[]) =>
     ({ id, sport: 'run', start, distanceM, durationS, run: { spd: [], hr: [], grade: [], best: [], bestD } }) as unknown as Activity
   const tempo = run('tempo', '2026-09-01T07:00:00', 8000, 2400, [230, 1210, 0, 0, 0])
-  // the watch made the parkrun 5.06 km and would hand it 19:28 for 5 km; it counts at the finish time
+  // a parkrun of 5.06 km in 19:40 has 5 km inside it in 19:28, and that's the one that counts
   const parkrun = run('parkrun', '2026-10-24T09:00:00', 5060, 1180, [225, 1168, 0, 0, 0])
-  const bests = bestsOf([tempo, parkrun], [parkrun])
   assert.deepEqual(
-    bests.map((b) => [b.k, b.s, b.id]),
+    bestsOf([tempo, parkrun], [parkrun]).map((b) => [b.k, b.s, b.id]),
     [
       [0, 225, 'parkrun'],
-      [1, 1180, 'parkrun'],
+      [1, 1168, 'parkrun'],
     ],
   )
-  // not marked as a race, the same run is taken at the watch's word
-  assert.equal(bestsOf([tempo, parkrun])[1].s, 1168)
+  // one the watch made 4.96 km has no 5 km inside it, but it was 5 km: it counts at its finish
+  const short = run('short', '2026-10-31T09:00:00', 4960, 1190, [228, 0, 0, 0, 0])
+  assert.deepEqual(bestsOf([tempo, short], [short])[1], { k: 1, s: 1190, id: 'short', date: short.start })
+  assert.equal(bestsOf([tempo, short])[1].s, 1210)
 })
 
 test('reads heat, hills, football and fitness back out of runs made with them', () => {
