@@ -5,7 +5,7 @@ import { garmin } from '../netlify/lib/garmin'
 import { memoryKV } from '../netlify/lib/kv'
 import { analyseFootball, FOOTBALL_SUMMARY } from '../src/lib/football'
 import { detailOf, foldHrv, foldSleep, gmtToIso, hrProfile, mapActivity, sportOf } from '../netlify/lib/mapping'
-import { HISTORY_DAYS, loadAll, RUN_DAYS, runStep, type StepResult } from '../netlify/lib/sync'
+import { HISTORY_DAYS, loadAll, runStep, type StepResult } from '../netlify/lib/sync'
 import type { StoredCoast } from '../netlify/lib/coast'
 import { BEST_S, RUN_SUMMARY } from '../src/lib/running'
 import { cellBox, cellsOf } from '../src/lib/coast'
@@ -147,24 +147,18 @@ test('a first sync walks the full history, then reports up to date', async () =>
   assert.ok(await kv.get<Stream>(`stream/${games[0].id}`))
   assert.equal(state.pending.length, 0)
 
-  // runs from the last year were read for the running analysis, weather and all; older ones weren't, but for a race
+  // every run was read for the running analysis and its best times, weather and all, however old
   const runs = Object.values(data.activities).filter((a) => a.sport === 'run')
-  const yearAgo = fake.now.getTime() - RUN_DAYS * 86_400_000
-  const recentRuns = runs.filter((a) => Date.parse(a.start) >= yearAgo)
-  assert.ok(recentRuns.length > 60, `${recentRuns.length} recent runs`)
-  for (const a of recentRuns) {
+  const yearAgo = fake.now.getTime() - 365 * 86_400_000
+  assert.ok(runs.filter((a) => Date.parse(a.start) >= yearAgo).length > 60)
+  assert.ok(runs.filter((a) => Date.parse(a.start) < yearAgo).length > 60)
+  for (const a of runs) {
     assert.ok(a.run, `no summary for ${a.id}`)
     assert.ok(Math.abs(a.run.spd.length - a.durationS / 60) <= 1, `${a.run.spd.length} minutes in ${a.durationS} s`)
     assert.equal(a.run.best.length, BEST_S.length)
+    assert.ok(a.run.bestD?.[1], `no 5 km in ${a.id}`)
     assert.equal(typeof a.run.tempC, 'number')
   }
-  const older = runs.filter((a) => Date.parse(a.start) < yearAgo)
-  assert.ok(
-    older.some((a) => a.kind === 'race' && a.run?.bestD?.[1]),
-    'the old race has its best times',
-  )
-  assert.ok(older.filter((a) => a.kind !== 'race').length > 20)
-  assert.ok(older.filter((a) => a.kind !== 'race').every((a) => !a.run))
   assert.equal(state.weather, undefined)
 
   // health: two years of days from the nested v2 summaries; sleep only for recent months, which the summaries don't carry

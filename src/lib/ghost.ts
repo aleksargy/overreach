@@ -249,7 +249,7 @@ export interface Course {
 /** How long a stretch of a run of `distance` metres has to be to count. */
 export const stretchNeeded = (distance: number) => Math.max(STRETCH_M, Math.min(MAX_NEEDED_M, distance * STRETCH_SHARE))
 
-/** Your earlier runs that share a stretch worth racing with this one, newest first. Worked out from the outlines on the summaries, so no stream has to load; runs without one (older than a year) aren't ghosts. */
+/** Your earlier runs that share a stretch worth racing with this one, newest first. Worked out from the outlines on the summaries, so no stream has to load; runs without one (no GPS) aren't ghosts. */
 export function stretchesOf(a: Activity, activities: Activity[]): Stretch[] {
   const r = a.run
   if (!r?.route || !r.at || !a.distanceM) return []

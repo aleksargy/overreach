@@ -37,7 +37,7 @@ From the first concept pitch, not started. Running and football come first.
 - An interference radar, for when the schedule fights itself (squats the day before a tempo run).
 - Heart-rate cost per lifting set.
 - Fog of war's silly stats: the trees passed a kilometre, from the city's tree register (Baumkataster, Stadt Wien open data). Alex suggested it on 6 Dec with fog of war; it was built without it.
-- Fog of war beyond Vienna, and for runs older than a year (they have no outline).
+- Fog of war beyond Vienna.
 - A "$YOU" stock ticker.
 - A kickoff clock: your best time of day to perform.
 - Swim analysis.

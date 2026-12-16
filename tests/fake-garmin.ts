@@ -18,7 +18,6 @@ export interface FakeActivity {
   activityId: number
   activityName: string
   activityType: { typeKey: string }
-  eventType?: { typeKey: string }
   startTimeGMT: string
   duration: number
   distance: number
@@ -310,9 +309,6 @@ export function fakeGarmin(opts: { now?: Date; years?: number; seaside?: boolean
       differenceBodyBattery: -Math.round(p.mins / 4),
     })
   }
-  // a long run over a year ago was a race: sync reads races whenever they were, for their best times
-  const raced = activities.findLast((a) => a.activityName === 'Long run' && now.getTime() - Date.parse(`${a.startTimeGMT.replace(' ', 'T')}Z`) > 400 * DAY)
-  if (raced) Object.assign(raced, { activityName: 'City race', eventType: { typeKey: 'race' } })
   activities.reverse() // newest first, like the real search
 
   const calls: Record<string, number> = {}

@@ -129,11 +129,11 @@ const TOPICS: { key: string; title: string; lines: string[] }[] = [
     title: 'Running',
     lines: [
       'Fitness is the pace you hold at an easy heart rate (68% of your reserve), with heat, hills and the day after football taken out.',
-      'Bests are your fastest 1 km, 5 km, 10 km, half and marathon in the last year and in any race, by the clock: the fastest stretch of that distance inside a run, a race’s too, since you run a little more than the course. A race the watch measured a little short counts at its finish.',
+      'Bests are your fastest 1 km, 5 km, 10 km, half and marathon inside any run, race or not, by the clock: the fastest stretch of that distance on the watch, not a race’s finish, since you run a little more than the course.',
       'A race is a run marked as one on the watch, or your run on race day.',
       'Training for a race: Run opens with a countdown and your goal pace, and for a month afterwards with the result.',
       'Ghosts are your earlier runs that shared at least 3 km of this one, the same way round, raced on moving time. Stretches that are much the same are one, raced over the part they all ran.',
-      'Where you run is every run of the last year that started around where most of yours do, drawn together. The streets you run most come out brightest.',
+      'Where you run is every run that started around where most of yours do, drawn together. The streets you run most come out brightest.',
       'Tap it for every run, wherever it was, on a map to move about on: drag, pinch, or double-tap to zoom in. Places you ran away from home are dots until you zoom in on them. The country lines are Natural Earth’s, and close in around where you’ve run, OpenStreetMap’s (© OpenStreetMap contributors), fetched once for each place. Zoomed in on Vienna, its streets are drawn faintly under your runs.',
       'Vienna lights the streets you’ve run. A street is a name in OpenStreetMap, its paths and side roads included; the districts are the city’s own.',
       'A bit of street is lit when a run went along it, within 25 m (35 m where you turned). One you only crossed stays dark.',
