@@ -38,7 +38,7 @@ test('boils a run down to minutes of pace, heart rate and grade, plus best effor
   assert.equal(s.bestD![0], 250)
 })
 
-test('keeps a run’s fastest time over each distance, by the clock, a race’s too', () => {
+test('keeps a run’s fastest time over each distance, by the clock, from the start, race or not', () => {
   // 6.8 km on a watch that logs every 4 s: 2.4 km at 3 m/s, a 90 s stop, 3.2 km at 4 m/s, then 1.2 km at 3 m/s
   const dt = 4
   const d: number[] = [0]
@@ -56,6 +56,9 @@ test('keeps a run’s fastest time over each distance, by the clock, a race’s 
   // 600 m (200 s) across the stop, and the stop counts (88 s of standing still between samples)
   assert.ok(Math.abs(best[BEST_M.indexOf(5000)] - (800 + 400 + 200 + 88)) <= 4, `5 km ${best[1]}`)
   assert.equal(best[BEST_M.indexOf(10_000)], 0)
+  // a watch whose first sample is 20 m in ran those 20 m in the step before it: 5 km at 4 m/s, every 5 s, is 1250 s
+  const late = Array.from({ length: 250 }, (_, i) => 20 * (i + 1))
+  assert.equal(distanceBests({ activityId: 'y', dt: 5, d: late })[BEST_M.indexOf(5000)], 1250)
 
   const run = (id: string, start: string, distanceM: number, durationS: number, bestD: number[]) =>
     ({ id, sport: 'run', start, distanceM, durationS, run: { spd: [], hr: [], grade: [], best: [], bestD } }) as unknown as Activity
@@ -63,15 +66,14 @@ test('keeps a run’s fastest time over each distance, by the clock, a race’s 
   // a parkrun of 5.06 km in 19:40 has 5 km inside it in 19:28, and that's the one that counts
   const parkrun = run('parkrun', '2026-10-24T09:00:00', 5060, 1180, [225, 1168, 0, 0, 0])
   assert.deepEqual(
-    bestsOf([tempo, parkrun], [parkrun]).map((b) => [b.k, b.s, b.id]),
+    bestsOf([tempo, parkrun]).map((b) => [b.k, b.s, b.id]),
     [
       [0, 225, 'parkrun'],
       [1, 1168, 'parkrun'],
     ],
   )
-  // one the watch made 4.96 km has no 5 km inside it, but it was 5 km: it counts at its finish
+  // one the watch made 4.96 km has no 5 km inside it, race or not
   const short = run('short', '2026-10-31T09:00:00', 4960, 1190, [228, 0, 0, 0, 0])
-  assert.deepEqual(bestsOf([tempo, short], [short])[1], { k: 1, s: 1190, id: 'short', date: short.start })
   assert.equal(bestsOf([tempo, short])[1].s, 1210)
 })
 

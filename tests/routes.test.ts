@@ -54,7 +54,7 @@ test('runs from somewhere else are left off the map, and a few runs don’t make
   // and starts too scattered to call one place home leave the dot off
   const scattered = [run(HOME, [0, 0]), run(HOME, [2000, 0]), run(HOME, [0, 2000])]
   assert.equal(runMapOf(scattered)!.home, undefined)
-  // runs with no outline (older than a year) aren't drawn
+  // runs with no outline (no GPS) aren't drawn
   assert.equal(runMapOf([...scattered.slice(0, 2), { ...scattered[2], run: { at: HOME } } as Activity]), undefined)
 })
 

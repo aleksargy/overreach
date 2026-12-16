@@ -119,13 +119,16 @@ export function summaryExtras(s: Stream, at?: [number, number]): Pick<RunSummary
 /**
  * Your fastest time (s) over each distance in BEST_M inside one run, by the
  * clock: a stop counts against you, as it would in a race. 0 where the run was
- * shorter. Distance is the watch's, with speed capped so a GPS jump can't set a
- * record.
+ * shorter. Distance is the watch's, from 0 at the start (a stream whose first
+ * sample is a few metres in covered them in the step before it), with speed
+ * capped so a GPS jump can't set a record.
  */
 export function distanceBests(s: Stream): number[] {
-  const n = s.d?.length ?? s.v?.length ?? 0
+  const samples = s.d?.length ?? s.v?.length ?? 0
+  // the start, then each sample
+  const n = samples ? samples + 1 : 0
   const cum = [0]
-  for (let i = 1; i < n; i++) cum.push(cum[i - 1] + Math.min(s.d ? Math.max(0, s.d[i] - s.d[i - 1]) : (s.v![i] ?? 0) * s.dt, 9 * s.dt))
+  for (let i = 0; i < samples; i++) cum.push(cum[i] + Math.min(s.d ? Math.max(0, s.d[i] - (i ? s.d[i - 1] : 0)) : (s.v![i] ?? 0) * s.dt, 9 * s.dt))
   return BEST_M.map((m) => {
     if (!n || cum[n - 1] < m) return 0
     let best = Infinity
@@ -150,19 +153,17 @@ export interface Best {
 }
 
 /**
- * Your best time over each distance in the summaries on hand (a year of runs, and every race), shortest first;
- * distances you haven't covered are left out. A race counts like any run, at its fastest stretch of the distance,
- * not its finish time: the finish is over the few hundred metres more you ran (Alex, 15 Dec, on Málaga's 42.7 km).
- * One with no stretch of the distance in it (the watch measured it a little short, or it hasn't been read yet) was
- * still the distance, and counts at its finish.
+ * Your best time over each distance in the runs on hand, shortest first; distances you haven't covered are left
+ * out. Every run counts the same way, race or not: its fastest stretch of the distance by the watch, not its finish
+ * time, since a race is run a little long (Alex, 15 Dec, on Málaga's 42.7 km; 16 Dec: "it shouldnt matter whether
+ * it's a race or not, the actual distance does").
  */
-export function bestsOf(runs: Activity[], races: Activity[] = []): Best[] {
+export function bestsOf(runs: Activity[]): Best[] {
   const out: Best[] = []
-  BEST_M.forEach((m, k) => {
+  BEST_M.forEach((_, k) => {
     let best: Best | undefined
     for (const a of runs) {
-      const raced = (a.distanceM ?? 0) >= m * 0.985 && (a.distanceM ?? 0) <= m * 1.06 && races.includes(a)
-      const sec = a.run?.bestD?.[k] || (raced ? a.durationS : 0)
+      const sec = a.run?.bestD?.[k] ?? 0
       if (sec > 0 && (!best || sec < best.s)) best = { k, s: Math.round(sec), id: a.id, date: a.start }
     }
     if (best) out.push(best)
