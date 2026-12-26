@@ -138,6 +138,8 @@ const TOPICS: { key: string; title: string; lines: string[] }[] = [
       'Vienna lights the streets you’ve run. A street is a name in OpenStreetMap, its paths and side roads included; the districts are the city’s own.',
       'A bit of street is lit when a run went along it, within 25 m (35 m where you turned). One you only crossed stays dark.',
       'A street counts once you’ve run half of it, a district once you’ve run 500 m of its streets.',
+      'A loop from home (where most of your runs start) goes through as many streets you haven’t run as fit in the distance you pick, within 2%, along any street or path. New streets is what it would light, worked out the way your runs are, so the shortest streets don’t always count. Another shows a different one.',
+      'Send to Garmin shares it as a GPX file: pick Connect, save it as a course, and send it to your watch from Courses.',
     ],
   },
   {

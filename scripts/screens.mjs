@@ -6,7 +6,8 @@
 //   npm run screens -- settings run      just those screens
 //   npm run screens -- --live            one mode (or --sample, --blank)
 //   npm run screens -- --race            with "Training for a race" on: a marathon two weeks out, goal 3:30
-//   npm run screens -- --vienna          live, with forty made-up runs from Praterstern in the data (tests/vienna-runs.json), so fog of war shows,
+//   npm run screens -- --vienna          live, with forty made-up runs from Praterstern in the data (tests/vienna-runs.json), so fog of war shows
+//                                        (and a loop from home, vienna-loop),
 //                                        and Vienna's streets under the runs on the run map (run-map-vienna, and run-map-streets nearer still)
 //   npm run screens -- --coast           live, with the fake's runs along a made-up seafront and the map service's coast for it, so the
 //                                        run map's coastline close in shows (run-map, and run-map-close nearer still)
@@ -226,6 +227,22 @@ const SCREENS = [
         await way.click()
         await page.waitForTimeout(1500)
         await page.locator('button[aria-pressed]').first().click()
+        await page.waitForTimeout(900)
+      },
+    },
+  ],
+  // and a 10 km loop from home through the streets they left dark
+  [
+    'vienna-loop',
+    {
+      from: '/run',
+      async sheet(page) {
+        const way = page.locator('a[href="/run/vienna"]').first()
+        if (!(await way.count())) return false
+        await way.click()
+        await page.waitForTimeout(1500)
+        await page.getByRole('button', { name: '10 km', exact: true }).click()
+        await page.getByText('New streets').waitFor({ timeout: 30_000 })
         await page.waitForTimeout(900)
       },
     },

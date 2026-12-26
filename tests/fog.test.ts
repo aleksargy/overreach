@@ -4,18 +4,7 @@ import { test } from 'node:test'
 import type { Activity } from '../src/data/types'
 import { DISTRICT_M, aroundVienna, districtAt, fogOf, litLines, onMap, streetsOf, type Streets } from '../src/lib/fog'
 import { KY, kxAt } from '../src/lib/ghost'
-
-/** One whole number in Google's polyline encoding, as scripts/vienna.mjs writes them. */
-function encode(v: number) {
-  let n = v < 0 ? ~(v << 1) : v << 1
-  let out = ''
-  while (n >= 0x20) {
-    out += String.fromCharCode((0x20 | (n & 0x1f)) + 63)
-    n >>= 5
-  }
-  return out + String.fromCharCode(n + 63)
-}
-const line = (pts: [number, number][]) => pts.map(([x, y], i) => encode(x - (i ? pts[i - 1][0] : 0)) + encode(y - (i ? pts[i - 1][1] : 0))).join('')
+import { line, run as townRun } from './fog-town'
 
 const AT: [number, number] = [48.2, 16.4]
 /**
@@ -64,24 +53,8 @@ const TOWN = [
   ])}`,
 ].join('\n')
 
-let n = 0
-/** a run through the town, its outline a point every 100 m along these corners and a few metres off the line, as a watch draws it */
-function run(corners: [number, number][]): Activity {
-  const route: number[] = []
-  let next = 0
-  let done = 0
-  for (let i = 1; i < corners.length; i++) {
-    const [[ax, ay], [bx, by]] = [corners[i - 1], corners[i]]
-    const len = Math.hypot(bx - ax, by - ay)
-    for (; next <= done + len; next += 100) {
-      const [t, k] = [(next - done) / len, route.length / 2]
-      route.push(Math.round(ax + (bx - ax) * t + (k % 3) * 3), Math.round(ay + (by - ay) * t - (k % 2) * 4))
-    }
-    done += len
-  }
-  route.push(...corners[corners.length - 1])
-  return { id: `r${n++}`, sport: 'run', start: '2026-11-20T08:00:00Z', distanceM: done, run: { at: AT, route } } as unknown as Activity
-}
+/** a run through the town */
+const run = (corners: [number, number][]) => townRun(AT, corners)
 
 /** how much of each street was run (m) */
 function runOf(net: Streets, fog: ReturnType<typeof fogOf>) {

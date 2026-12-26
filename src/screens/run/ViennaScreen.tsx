@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate } from 'react-router'
 import { Screen } from '../../components/ui/Screen'
-import { Section, Stat } from '../../components/ui/bits'
+import { Section, Segmented, Stat } from '../../components/ui/bits'
+import { APP_NAME } from '../../config'
 import { useFog, type Vienna } from '../../data/fog'
+import { useLoops } from '../../data/loops'
+import { shareFile } from '../../data/share'
 import { useWorld } from '../../data/world'
-import { districtAt, litLines, type Box } from '../../lib/fog'
+import { boxOf, districtAt, litLines, type Box } from '../../lib/fog'
+import { gpxOf, homeOn, KEEP, type Loop } from '../../lib/fogRoute'
 import { thousands } from '../../lib/format'
 
 /** streets run this many times or more are drawn brightest */
@@ -14,6 +18,8 @@ const CITY_PAD = 10
 const DISTRICT_PAD = 18
 /** how long the map takes to go to a district (ms) */
 const GO_MS = 520
+/** the loops on offer (km) */
+const LOOP_KM = [5, 8, 10, 15]
 
 interface View {
   x: number
@@ -31,17 +37,54 @@ export function ViennaScreen() {
   const w = useWorld()
   const v = useFog(w.activities)
   const [focus, setFocus] = useState(0)
+  // the loop asked for: its distance, and which of the loops planned (KEEP a seed, the next seed's after those)
+  const [km, setKm] = useState(0)
+  const [pick, setPick] = useState(0)
+  const home = useMemo(() => (v ? homeOn(v.streets, w.activities) : undefined), [v, w.activities])
+  const loops = useLoops(v?.fog, home, km, 1 + Math.floor(pick / KEEP))
+  // while another is planned, the one before it stays
+  const planned = loops?.[pick % KEEP]
+  const [held, setHeld] = useState<{ km: number; loop: Loop }>()
+  useEffect(() => {
+    if (planned) setHeld({ km, loop: planned })
+  }, [planned, km])
+  const loop = planned ?? (loops === undefined && held?.km === km ? held.loop : undefined)
   // no run in Vienna: back to the Run tab
   if (v === null) return <Navigate to="/run" replace />
   return (
     <Screen title="Vienna" kicker="Fog of war" back>
       {v && (
         <>
-          <FogMap v={v} focus={focus} onFocus={setFocus} />
+          <FogMap v={v} focus={focus} onFocus={setFocus} loop={km ? loop : undefined} />
           <section className="tile mt-2.5 grid grid-cols-2 gap-3">
             <Stat label="Districts" value={v.fog.districts.length} unit={`of ${v.streets.districts.length}`} />
             <Stat label="Streets" value={thousands(v.fog.streets)} unit={`of ${thousands(v.fog.of)}`} />
           </section>
+          {home && (
+            <Section title="A loop from home">
+              <Segmented
+                value={km}
+                options={LOOP_KM.map((k) => ({ value: k, label: `${k} km` }))}
+                onChange={(k) => {
+                  setFocus(0)
+                  setPick(0)
+                  // the one picked again puts the loop away
+                  setKm(k === km ? 0 : k)
+                }}
+              />
+              {km > 0 && loops?.length === 0 && <p className="mt-3 text-[14px] font-semibold text-fg-3">No loop from home</p>}
+              {km > 0 && loop && (
+                <LoopBits
+                  loop={loop}
+                  at={v.streets.at}
+                  onAnother={() =>
+                    // the next loop planned, or once they've all been shown, the next seed's
+                    setPick((p) => ((p % KEEP) + 1 < (loops?.length ?? 0) ? p + 1 : (Math.floor(p / KEEP) + 1) * KEEP))
+                  }
+                />
+              )}
+            </Section>
+          )}
           {v.fog.districts.length > 0 && (
             <Section title="Districts">
               <div className="list">
@@ -77,11 +120,39 @@ export function ViennaScreen() {
   )
 }
 
+/** What a loop lights and how long it is, and the way to another or to the watch. */
+function LoopBits({ loop, at, onAnother }: { loop: Loop; at: [number, number]; onAnother: () => void }) {
+  const km = (loop.m / 1000).toFixed(1)
+  const send = () => {
+    const name = `Fog of war ${km} km`
+    void shareFile(new File([gpxOf(loop.xy, at, name, APP_NAME)], `fog-of-war-${km}-km.gpx`, { type: 'application/gpx+xml' }))
+  }
+  return (
+    <>
+      <div className="mt-4 grid grid-cols-2 gap-3">
+        <Stat label="New streets" value={`+${loop.streets}`} tone={loop.streets ? 'text-football' : undefined} />
+        <Stat label="Distance" value={km} unit="km" />
+      </div>
+      <div className="mt-4 flex gap-2">
+        <button type="button" onClick={onAnother} className="btn-ghost">
+          Another
+        </button>
+        <button type="button" onClick={send} className="btn-primary min-w-0 flex-1 whitespace-nowrap">
+          Send to Garmin
+        </button>
+      </div>
+    </>
+  )
+}
+
 /** a share as a percentage: a whole one, or to a tenth under 1% */
 const share = (x: number) => (x < 0.0095 ? `${(Math.round(x * 1000) / 10).toFixed(1)}%` : `${Math.round(x * 100)}%`)
 
-/** The map: every district's edge and number, every street faint, the streets run lit; it goes to the district picked. */
-function FogMap({ v, focus, onFocus }: { v: Vienna; focus: number; onFocus: (n: number) => void }) {
+/**
+ * The map: every district's edge and number, every street faint, the streets run lit; it goes to the district picked.
+ * With a loop, the loop in sage and the streets it would light brightest, from home, and the map goes to it.
+ */
+function FogMap({ v, focus, onFocus, loop }: { v: Vienna; focus: number; onFocus: (n: number) => void; loop?: Loop }) {
   const { streets: net, fog } = v
   const canvas = useRef<HTMLCanvasElement>(null)
   const view = useRef<View | undefined>(undefined)
@@ -110,13 +181,29 @@ function FogMap({ v, focus, onFocus }: { v: Vienna; focus: number; onFocus: (n: 
     return { all, lit, edges }
   }, [net, fog])
 
+  // the loop: its line, the pieces it would light, where it starts, and what it fits in
+  const route = useMemo(() => {
+    if (!loop) return undefined
+    const path = new Path2D()
+    for (let i = 0; i + 1 < loop.xy.length; i += 2) path[i ? 'lineTo' : 'moveTo'](loop.xy[i], loop.xy[i + 1])
+    const fresh = new Path2D()
+    for (const p of loop.fresh) {
+      fresh.moveTo(net.px[p], net.py[p])
+      fresh.lineTo(net.px[p] + net.ux[p] * net.pm[p], net.py[p] + net.uy[p] * net.pm[p])
+    }
+    return { path, fresh, start: [loop.xy[0], loop.xy[1]] as [number, number], box: boxOf(loop.xy) }
+  }, [loop, net])
+  // the loop's, for a resize to keep
+  const routeBox = useRef(route?.box)
+  routeBox.current = route?.box
+
   const fit = (b: Box, pad: number): View => {
     const { w, h } = size.current
     return { x: (b[0] + b[2]) / 2, y: (b[1] + b[3]) / 2, s: Math.min((w - 2 * pad) / (b[2] - b[0]), (h - 2 * pad) / (b[3] - b[1])) }
   }
   const target = (n: number) => {
     const d = net.districts.find((x) => x.n === n)
-    return d ? fit(d.box, DISTRICT_PAD) : fit(net.box, CITY_PAD)
+    return d ? fit(d.box, DISTRICT_PAD) : routeBox.current ? fit(routeBox.current, DISTRICT_PAD) : fit(net.box, CITY_PAD)
   }
 
   drawRef.current = () => {
@@ -156,6 +243,16 @@ function FogMap({ v, focus, onFocus }: { v: Vienna; focus: number; onFocus: (n: 
       ctx.stroke(layers.lit[k])
     }
     ctx.globalCompositeOperation = 'source-over'
+    // the loop in sage, the streets it would light brightest
+    if (route) {
+      const sage = css('--football')
+      ctx.strokeStyle = `rgba(${sage},0.55)`
+      ctx.lineWidth = px(1.6)
+      ctx.stroke(route.path)
+      ctx.strokeStyle = `rgb(${sage})`
+      ctx.lineWidth = px(2.6)
+      ctx.stroke(route.fresh)
+    }
     // the districts' numbers
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.fillStyle = `rgba(${fg},0.3)`
@@ -166,6 +263,18 @@ function FogMap({ v, focus, onFocus }: { v: Vienna; focus: number; onFocus: (n: 
       const x = w / 2 + (d.label[0] - at.x) * at.s
       const y = h / 2 - (d.label[1] - at.y) * at.s
       if (x > 8 && x < w - 8 && y > 8 && y < h - 8) ctx.fillText(String(d.n), x, y)
+    }
+    // where the loop starts and ends
+    if (route) {
+      const [x, y] = [w / 2 + (route.start[0] - at.x) * at.s, h / 2 - (route.start[1] - at.y) * at.s]
+      ctx.beginPath()
+      ctx.arc(x, y, 4.5, 0, 2 * Math.PI)
+      ctx.fillStyle = `rgb(${css('--ink-0')})`
+      ctx.fill()
+      ctx.beginPath()
+      ctx.arc(x, y, 3, 0, 2 * Math.PI)
+      ctx.fillStyle = `rgb(${fg})`
+      ctx.fill()
     }
   }
 
@@ -207,7 +316,7 @@ function FogMap({ v, focus, onFocus }: { v: Vienna; focus: number; onFocus: (n: 
     }
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [focus, layers])
+  }, [focus, layers, route])
 
   // a tap on a district goes to it; off the city, back to all of it
   const tap = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -233,7 +342,7 @@ function FogMap({ v, focus, onFocus }: { v: Vienna; focus: number; onFocus: (n: 
       <div className="pointer-events-none absolute inset-0 rounded-[22px] ring-1 ring-inset ring-ink-2" />
       {focus > 0 && (
         <button type="button" onClick={() => onFocus(0)} className="chip absolute bottom-2.5 left-2.5 bg-ink-2 text-fg">
-          All of Vienna
+          {loop ? 'The loop' : 'All of Vienna'}
         </button>
       )}
     </div>

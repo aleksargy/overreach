@@ -82,7 +82,8 @@ export function aroundVienna(a: Activity): boolean {
   return !!at && (a.run?.route?.length ?? 0) >= 4 && at[0] >= AROUND[0] && at[0] <= AROUND[2] && at[1] >= AROUND[1] && at[1] <= AROUND[3]
 }
 
-const boxOf = (xy: ArrayLike<number>): Box => {
+/** What points x0, y0, x1, y1, … fit in. */
+export const boxOf = (xy: ArrayLike<number>): Box => {
   const b: Box = [Infinity, Infinity, -Infinity, -Infinity]
   for (let i = 0; i + 1 < xy.length; i += 2) {
     b[0] = Math.min(b[0], xy[i])
@@ -93,12 +94,11 @@ const boxOf = (xy: ArrayLike<number>): Box => {
   return b
 }
 
-/** A line from the file: whole units in Google's polyline encoding, its first point and then each step, from `from`. */
-function decodeInto(s: string, from: number, unit: number, out: number[]) {
-  let x = 0
-  let y = 0
+/** Whole numbers in Google's polyline encoding, from `from`: zig-zag for the sign, five bits a character from '?'. */
+export function numbersOf(s: string, from = 0): number[] {
+  const out: number[] = []
   let i = from
-  const next = () => {
+  while (i < s.length) {
     let shift = 0
     let v = 0
     let b: number
@@ -107,11 +107,19 @@ function decodeInto(s: string, from: number, unit: number, out: number[]) {
       v |= (b & 0x1f) << shift
       shift += 5
     } while (b >= 0x20)
-    return v & 1 ? ~(v >> 1) : v >> 1
+    out.push(v & 1 ? ~(v >> 1) : v >> 1)
   }
-  while (i < s.length) {
-    x += next()
-    y += next()
+  return out
+}
+
+/** A line from the file: whole units in Google's polyline encoding, its first point and then each step, from `from`. */
+function decodeInto(s: string, from: number, unit: number, out: number[]) {
+  const v = numbersOf(s, from)
+  let x = 0
+  let y = 0
+  for (let i = 0; i + 1 < v.length; i += 2) {
+    x += v[i]
+    y += v[i + 1]
     out.push(x * unit, y * unit)
   }
 }
@@ -232,56 +240,100 @@ export interface Fog {
 }
 
 /**
- * Each run's outline, taken a step (100 m) at a time: the pieces whose middle is within NEAR_M of the step (or PAST_M
- * past either end of it) and that go its way, within 30°, were run; where it turns, within CORNER_M and 50°. Of those,
- * a step keeps the pieces of the streets it ran along (MAJOR of it, or most of a short street) and of the streets the
- * steps either side ran along, so a street brushed at a junction or a corner stays dark. A piece counts once a run,
- * however often it went by.
+ * The pieces a step of an outline went along: their middle within NEAR_M of it (or PAST_M past either end) and going its
+ * way, within 30°; where it turns, within CORNER_M and 50°.
  */
+function piecesAlong(net: Streets, ax: number, ay: number, bx: number, by: number, turns: boolean): number[] {
+  const { px, py, ux, uy, pm, grid } = net
+  const len = Math.hypot(bx - ax, by - ay)
+  if (len < 1 || len > JUMP_M) return []
+  const vx = (bx - ax) / len
+  const vy = (by - ay) / len
+  const [within, along] = turns ? [CORNER_M, CORNER] : [NEAR_M, ALONG]
+  const reach = CORNER_M + PIECE_M / 2
+  const c0 = Math.max(0, Math.floor((Math.min(ax, bx) - reach - grid.x0) / CELL))
+  const c1 = Math.min(grid.cols - 1, Math.floor((Math.max(ax, bx) + reach - grid.x0) / CELL))
+  const r0 = Math.max(0, Math.floor((Math.min(ay, by) - reach - grid.y0) / CELL))
+  const r1 = Math.min(grid.rows - 1, Math.floor((Math.max(ay, by) + reach - grid.y0) / CELL))
+  const out: number[] = []
+  for (let r = r0; r <= r1; r++)
+    for (let c = c0; c <= c1; c++) {
+      const cell = r * grid.cols + c
+      for (let j = grid.start[cell]; j < grid.start[cell + 1]; j++) {
+        const p = grid.items[j]
+        const mx = px[p] + (ux[p] * pm[p]) / 2 - ax
+        const my = py[p] + (uy[p] * pm[p]) / 2 - ay
+        const t = mx * vx + my * vy
+        if (t < -PAST_M || t > len + PAST_M || Math.abs(mx * vy - my * vx) > within || Math.abs(ux[p] * vx + uy[p] * vy) < along) continue
+        out.push(p)
+      }
+    }
+  return out
+}
+
+/** The streets a step ran along: MAJOR of the step went along their pieces, or most of a short street. */
+function streetsAlong(net: Streets, pieces: number[], len: number): Set<number> {
+  const m = new Map<number, number>()
+  for (const p of pieces) m.set(net.street[p], (m.get(net.street[p]) ?? 0) + net.pm[p])
+  return new Set([...m].filter(([s, got]) => got >= Math.min(MAJOR * len, SHORT * net.streetM[s])).map(([s]) => s))
+}
+
+/**
+ * The pieces a line through these points lit, each step (100 m or less) at a time: the pieces it went along
+ * (`piecesAlong`, wider where it turns), of the streets it ran along and of the streets the steps either side ran along,
+ * so a street brushed at a junction or a corner stays dark. `lit` hears of a piece once a step, so maybe more than once.
+ */
+export function litAlong(net: Streets, xs: number[], ys: number[], lit: (p: number) => void) {
+  // the way each step goes, to tell a turn from running straight on
+  const cosTo = (i: number, j: number) => {
+    if (j < 1 || j >= xs.length) return 1
+    const [ax, ay, bx, by] = [xs[i] - xs[i - 1], ys[i] - ys[i - 1], xs[j] - xs[j - 1], ys[j] - ys[j - 1]]
+    return (ax * bx + ay * by) / (Math.hypot(ax, ay) * Math.hypot(bx, by) || 1)
+  }
+  // each step's pieces, and the streets it ran along
+  const found: number[][] = [[]]
+  const ranAlong: Set<number>[] = [new Set()]
+  for (let i = 1; i < xs.length; i++) {
+    const ps = piecesAlong(net, xs[i - 1], ys[i - 1], xs[i], ys[i], Math.min(cosTo(i, i - 1), cosTo(i, i + 1)) < TURN)
+    found.push(ps)
+    ranAlong.push(streetsAlong(net, ps, Math.hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1])))
+  }
+  for (let i = 1; i < found.length; i++)
+    for (const p of found[i]) {
+      const s = net.street[p]
+      if (ranAlong[i].has(s) || ranAlong[i - 1].has(s) || ranAlong[i + 1]?.has(s)) lit(p)
+    }
+}
+
+/** A run's outline: a point every 100 m, x0, y0, x1, y1, … whole metres east and north of `at`, its start rounded to 0.1°. */
+export interface Outline {
+  at: [number, number]
+  route: number[]
+}
+
+/** Fog of war from your runs: those with an outline around Vienna, lit as `litBy` says. */
 export function fogOf(net: Streets, activities: Activity[]): Fog {
-  const { px, py, ux, uy, pm, grid, street } = net
+  return litBy(
+    net,
+    activities.filter(aroundVienna).map((a) => ({ at: a.run!.at!, route: a.run!.route! })),
+  )
+}
+
+/** Each outline lights the pieces `litAlong` says it went along. A piece counts once a run, however often it went by. */
+export function litBy(net: Streets, outlines: Outline[]): Fog {
+  const { px, pm } = net
   const pieces = px.length
   const runs = new Uint16Array(pieces)
   // the last run each piece was lit by, so one run lights it once
   const by = new Int32Array(pieces)
   const [lat0, lon0] = net.at
   const kx0 = kxAt(lat0)
-  const reach = CORNER_M + PIECE_M / 2
   let run = 0
   let ran = 0
 
-  // the pieces a step went along
-  const near = (ax: number, ay: number, bx: number, by_: number, turns: boolean): number[] => {
-    const len = Math.hypot(bx - ax, by_ - ay)
-    if (len < 1 || len > JUMP_M) return []
-    const vx = (bx - ax) / len
-    const vy = (by_ - ay) / len
-    const [within, along] = turns ? [CORNER_M, CORNER] : [NEAR_M, ALONG]
-    const c0 = Math.max(0, Math.floor((Math.min(ax, bx) - reach - grid.x0) / CELL))
-    const c1 = Math.min(grid.cols - 1, Math.floor((Math.max(ax, bx) + reach - grid.x0) / CELL))
-    const r0 = Math.max(0, Math.floor((Math.min(ay, by_) - reach - grid.y0) / CELL))
-    const r1 = Math.min(grid.rows - 1, Math.floor((Math.max(ay, by_) + reach - grid.y0) / CELL))
-    const out: number[] = []
-    for (let r = r0; r <= r1; r++)
-      for (let c = c0; c <= c1; c++) {
-        const cell = r * grid.cols + c
-        for (let j = grid.start[cell]; j < grid.start[cell + 1]; j++) {
-          const p = grid.items[j]
-          const mx = px[p] + (ux[p] * pm[p]) / 2 - ax
-          const my = py[p] + (uy[p] * pm[p]) / 2 - ay
-          const t = mx * vx + my * vy
-          if (t < -PAST_M || t > len + PAST_M || Math.abs(mx * vy - my * vx) > within || Math.abs(ux[p] * vx + uy[p] * vy) < along) continue
-          out.push(p)
-        }
-      }
-    return out
-  }
-
-  for (const a of activities) {
-    if (!aroundVienna(a)) continue
+  for (const { at, route } of outlines) {
     run++
-    const [la, lo] = a.run!.at!
-    const route = a.run!.route!
+    const [la, lo] = at
     // the outline's metres, from where it's measured to where the map is
     const sx = kx0 / kxAt(la)
     const ox = (lo - lon0) * kx0
@@ -292,32 +344,13 @@ export function fogOf(net: Streets, activities: Activity[]): Fog {
       xs.push(route[i] * sx + ox)
       ys.push(route[i + 1] + oy)
     }
-    // the way each step goes, to tell a turn from running straight on
-    const cosTo = (i: number, j: number) => {
-      if (j < 1 || j >= xs.length) return 1
-      const [ax, ay, bx, by_] = [xs[i] - xs[i - 1], ys[i] - ys[i - 1], xs[j] - xs[j - 1], ys[j] - ys[j - 1]]
-      return (ax * bx + ay * by_) / (Math.hypot(ax, ay) * Math.hypot(bx, by_) || 1)
-    }
-    // each step's pieces, and the streets it ran along
-    const found: number[][] = [[]]
-    const ranAlong: Set<number>[] = [new Set()]
-    for (let i = 1; i < xs.length; i++) {
-      const ps = near(xs[i - 1], ys[i - 1], xs[i], ys[i], Math.min(cosTo(i, i - 1), cosTo(i, i + 1)) < TURN)
-      const m = new Map<number, number>()
-      for (const p of ps) m.set(street[p], (m.get(street[p]) ?? 0) + pm[p])
-      const len = Math.hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1])
-      found.push(ps)
-      ranAlong.push(new Set([...m].filter(([s, got]) => got >= Math.min(MAJOR * len, SHORT * net.streetM[s])).map(([s]) => s)))
-    }
     let lit = 0
-    for (let i = 1; i < found.length; i++)
-      for (const p of found[i]) {
-        const s = street[p]
-        if (by[p] === run || !(ranAlong[i].has(s) || ranAlong[i - 1].has(s) || ranAlong[i + 1]?.has(s))) continue
-        by[p] = run
-        runs[p]++
-        lit++
-      }
+    litAlong(net, xs, ys, (p) => {
+      if (by[p] === run) return
+      by[p] = run
+      runs[p]++
+      lit++
+    })
     if (lit) ran++
   }
 

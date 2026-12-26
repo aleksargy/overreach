@@ -38,5 +38,5 @@ export default defineConfig({
         modulePreload: false,
         chunkSizeWarningLimit: 2000,
       }
-    : { chunkSizeWarningLimit: 900 },
+    : { chunkSizeWarningLimit: 1000 },
 })

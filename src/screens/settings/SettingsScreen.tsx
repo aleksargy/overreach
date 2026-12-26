@@ -6,6 +6,7 @@ import { TABS } from '../../components/TabBar'
 import { Field, Section, Segmented, Toggle, inputCls } from '../../components/ui/bits'
 import { APP_NAME } from '../../config'
 import { ApiError, getStatus, syncAll, type ServerStatus } from '../../data/api'
+import { shareFile } from '../../data/share'
 import { useStore } from '../../data/store'
 import type { Race, TabKey } from '../../data/types'
 import { useUi } from '../../data/ui'
@@ -364,17 +365,7 @@ function YourData() {
     const file = new File([JSON.stringify({ app: APP_NAME, v: 1, exportedAt: new Date().toISOString(), ...backupOf(useStore.getState()) }, null, 2)], name, {
       type: 'application/json',
     })
-    // a home-screen app on the phone can't always download, but the share sheet can save to Files
-    if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
-      await navigator.share({ files: [file] }).catch(() => {})
-      return
-    }
-    const url = URL.createObjectURL(file)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = name
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    await shareFile(file)
   }
 
   return (

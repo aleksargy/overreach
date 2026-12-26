@@ -107,13 +107,13 @@ GitHub Actions does the deploying, so a deploy only happens after the checks pas
 - **The Netlify token expires** on the date you chose. Make a new one and run `gh secret set NETLIFY_AUTH_TOKEN` again.
 - **Your data:** what you type is copied to the server a few seconds after each change. Settings, Export a backup gives you a file as well, and Restore from a backup adds one back.
 - **Dependabot** opens one grouped update a month. Merge it when `check` passes.
-- **Vienna's streets** for fog of war are a copy, in `src/data/vienna.txt`. Run `node scripts/vienna.mjs` now and then to bring them up to date from OpenStreetMap and the city's open data, and commit the file.
+- **Vienna's streets** for fog of war are a copy, in `src/data/vienna.txt`, and the ways its loops are planned on another, in `src/data/vienna-ways.txt`. Now and then run `node scripts/vienna.mjs` and then `node scripts/vienna-ways.mjs` (it reads the districts from the first) to bring them up to date from OpenStreetMap and the city's open data, and commit both files.
 
 ## Map data
 
 - Country lines: [Natural Earth](https://www.naturalearthdata.com/), public domain (`src/data/countries.txt` and `src/data/countries-10m/`, from `scripts/countries.mjs`).
 - The run map's coast and borders close in: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, under the Open Database License (fetched by the server through the Overpass API during sync, kept in Blobs as `coast/<cell>`, and credited on the map while they're drawn).
-- Vienna's streets: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, under the Open Database License (`src/data/vienna.txt`, from `scripts/vienna.mjs` through the Overpass API).
+- Vienna's streets and the ways fog of war's loops take: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, under the Open Database License (`src/data/vienna.txt` and `src/data/vienna-ways.txt`, from `scripts/vienna.mjs` and `scripts/vienna-ways.mjs` through the Overpass API).
 - Vienna's districts: Stadt Wien – [data.wien.gv.at](https://data.wien.gv.at), CC BY 4.0 (in the same file).
 
 ## Working on it

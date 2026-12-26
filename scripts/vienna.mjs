@@ -12,19 +12,11 @@
 // and the ways a street is split into are one street. Ways are cut where they cross into another district.
 //
 // Run it again only to bring the streets up to date: node scripts/vienna.mjs [folder to keep the downloads in]
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { writeFileSync } from 'node:fs'
+import { KX, KY, LAT0, LON0, OVERPASS_URL, boxOf, downloads, inside, lineText as linePts, simplify, toSegment, toXY } from './osm.mjs'
 
 const DISTRICTS_URL = 'https://data.wien.gv.at/daten/geo?service=WFS&request=GetFeature&version=1.1.0&typeName=ogdwien:BEZIRKSGRENZEOGD&srsName=EPSG:4326&outputFormat=json'
-const OVERPASS_URL = 'https://overpass-api.de/api/interpreter'
-/** a plain client name: nothing about whose app this is goes out */
-const AGENT = 'street-map-build/1.0'
 
-/** the frame: metres east and north of here, as the run outlines are measured (src/lib/ghost.ts) */
-const LAT0 = 48.22
-const LON0 = 16.38
-const KY = 110_540
-const KX = 111_320 * Math.cos((LAT0 * Math.PI) / 180)
 /** metres a unit in the file */
 const UNIT = 2
 /** how far a street's line may stray from OSM's (m), and a district's outline */
@@ -52,83 +44,7 @@ const RUNNABLE = new Set([
 /** service roads that aren't streets: a car park's aisles, a drive, a drive-through, the way in for ambulances */
 const NOT_STREETS = /^(parking_aisle|driveway|drive-through|emergency_access)$/
 
-const keep = process.argv[2]
-if (keep) mkdirSync(keep, { recursive: true })
-
-/** a download, kept in the folder given (if any) so the script can be run again without asking twice */
-async function fetched(name, url, body) {
-  const file = keep && join(keep, name)
-  if (file && existsSync(file)) return JSON.parse(readFileSync(file, 'utf8'))
-  for (let wait = 30; ; wait *= 2) {
-    const r = await fetch(url, { method: body ? 'POST' : 'GET', body, headers: { 'user-agent': AGENT, ...(body && { 'content-type': 'application/x-www-form-urlencoded' }) } })
-    const text = await r.text()
-    if (r.ok && text.startsWith('{')) {
-      if (file) writeFileSync(file, text)
-      return JSON.parse(text)
-    }
-    if (wait > 480) throw new Error(`${name}: ${r.status} ${text.slice(0, 300)}`)
-    console.log(`${name}: ${r.status}, trying again in ${wait} s`)
-    await new Promise((ok) => setTimeout(ok, wait * 1000))
-  }
-}
-
-const toXY = (lat, lon) => [(lon - LON0) * KX, (lat - LAT0) * KY]
-
-/** Douglas–Peucker on x0, y0, x1, y1, …: drops the points within tol metres of the line through the ones kept */
-function simplify(pts, tol) {
-  const n = pts.length / 2
-  if (n < 3) return pts
-  const kept = new Uint8Array(n)
-  kept[0] = kept[n - 1] = 1
-  const stack = [[0, n - 1]]
-  while (stack.length) {
-    const [a, b] = stack.pop()
-    let far = -1
-    let most = tol
-    for (let i = a + 1; i < b; i++) {
-      const d = toSegment(pts[2 * i], pts[2 * i + 1], pts[2 * a], pts[2 * a + 1], pts[2 * b], pts[2 * b + 1])
-      if (d > most) {
-        most = d
-        far = i
-      }
-    }
-    if (far >= 0) {
-      kept[far] = 1
-      stack.push([a, far], [far, b])
-    }
-  }
-  const out = []
-  for (let i = 0; i < n; i++) if (kept[i]) out.push(pts[2 * i], pts[2 * i + 1])
-  return out
-}
-
-function toSegment(px, py, ax, ay, bx, by) {
-  const dx = bx - ax
-  const dy = by - ay
-  const l2 = dx * dx + dy * dy
-  const t = l2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2)) : 0
-  return Math.hypot(px - ax - t * dx, py - ay - t * dy)
-}
-
-function inside(ring, x, y) {
-  let on = false
-  for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
-    const [xi, yi, xj, yj] = [ring[i], ring[i + 1], ring[j], ring[j + 1]]
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) on = !on
-  }
-  return on
-}
-
-const boxOf = (pts) => {
-  const b = [Infinity, Infinity, -Infinity, -Infinity]
-  for (let i = 0; i < pts.length; i += 2) {
-    b[0] = Math.min(b[0], pts[i])
-    b[1] = Math.min(b[1], pts[i + 1])
-    b[2] = Math.max(b[2], pts[i])
-    b[3] = Math.max(b[3], pts[i + 1])
-  }
-  return b
-}
+const fetched = downloads(process.argv[2])
 
 /** where a district's number goes: the point inside it furthest from its edge, on a 50 m grid */
 function labelOf(ring) {
@@ -148,31 +64,7 @@ function labelOf(ring) {
   return best
 }
 
-/** One whole number in Google's polyline encoding: zig-zag for the sign, then five bits a character from '?'. */
-function encode(v) {
-  let n = v < 0 ? ~(v << 1) : v << 1
-  let out = ''
-  while (n >= 0x20) {
-    out += String.fromCharCode((0x20 | (n & 0x1f)) + 63)
-    n >>= 5
-  }
-  return out + String.fromCharCode(n + 63)
-}
-
-/** a line in whole units, its first point and then each step, leaving out steps of nothing */
-function lineText(pts) {
-  let out = ''
-  let [x, y] = [0, 0]
-  let n = 0
-  for (let i = 0; i < pts.length; i += 2) {
-    const [ux, uy] = [Math.round(pts[i] / UNIT), Math.round(pts[i + 1] / UNIT)]
-    if (n && ux === x && uy === y) continue
-    out += encode(ux - x) + encode(uy - y)
-    ;[x, y] = [ux, uy]
-    n++
-  }
-  return n >= 2 ? out : ''
-}
+const lineText = (pts) => linePts(pts, UNIT)
 
 // ---- the districts
 
