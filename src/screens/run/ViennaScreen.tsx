@@ -41,7 +41,7 @@ export function ViennaScreen() {
   const [km, setKm] = useState(0)
   const [pick, setPick] = useState(0)
   const home = useMemo(() => (v ? homeOn(v.streets, w.activities) : undefined), [v, w.activities])
-  const loops = useLoops(v?.fog, home, km, 1 + Math.floor(pick / KEEP))
+  const { loops, retry } = useLoops(v?.fog, home, km, 1 + Math.floor(pick / KEEP))
   // while another is planned, the one before it stays
   const planned = loops?.[pick % KEEP]
   const [held, setHeld] = useState<{ km: number; loop: Loop }>()
@@ -73,6 +73,14 @@ export function ViennaScreen() {
                 }}
               />
               {km > 0 && loops?.length === 0 && <p className="mt-3 text-[14px] font-semibold text-fg-3">No loop from home</p>}
+              {km > 0 && loops === null && (
+                <div className="mt-4 flex items-center justify-between gap-3">
+                  <p className="text-[14px] font-semibold text-fg-3">The loop didn’t load</p>
+                  <button type="button" onClick={retry} className="btn-ghost">
+                    Try again
+                  </button>
+                </div>
+              )}
               {km > 0 && loop && (
                 <LoopBits
                   loop={loop}

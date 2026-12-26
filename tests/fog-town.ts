@@ -17,10 +17,13 @@ export function encode(v: number) {
 export const line = (pts: [number, number][]) => pts.map(([x, y], i) => encode(x - (i ? pts[i - 1][0] : 0)) + encode(y - (i ? pts[i - 1][1] : 0))).join('')
 
 let n = 0
-/** a run measured from `at`, its outline a point every 100 m along these corners and a few metres off the line, as a watch draws it */
-export function run(at: [number, number], corners: [number, number][]): Activity {
-  const route: number[] = []
-  let next = 0
+/**
+ * a run measured from `at`, its outline a point every 100 m along these corners and a few metres off the line, as a watch
+ * draws it: from the start, then from `from` metres in (where the watch's points fall drifts from run to run)
+ */
+export function run(at: [number, number], corners: [number, number][], from = 0): Activity {
+  const route: number[] = from ? [...corners[0]] : []
+  let next = from
   let done = 0
   for (let i = 1; i < corners.length; i++) {
     const [[ax, ay], [bx, by]] = [corners[i - 1], corners[i]]

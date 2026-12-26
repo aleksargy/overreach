@@ -40,8 +40,11 @@ async function plan(ask: Omit<Ask, 'id' | 'streets'>): Promise<Loop[] | undefine
 /** the loops planned for one fog of war: by home, distance and seed */
 let kept: { fog: Fog; loops: Map<string, Loop[]> } | undefined
 
-/** Loops of `km` from home through the streets this fog of war hasn't lit: undefined while they're planned, null if they couldn't be. */
-export function useLoops(fog: Fog | undefined, home: [number, number] | undefined, km: number, seed: number): Loop[] | undefined | null {
+/**
+ * Loops of `km` from home through the streets this fog of war hasn't lit: undefined while they're planned, null if they
+ * couldn't be (the ways didn't load), and `retry` to ask again.
+ */
+export function useLoops(fog: Fog | undefined, home: [number, number] | undefined, km: number, seed: number): { loops: Loop[] | undefined | null; retry: () => void } {
   const key = fog && home && km ? `${home.map(Math.round).join()} ${km} ${seed}` : ''
   if (fog && kept?.fog !== fog) kept = { fog, loops: new Map() }
   const [failed, setFailed] = useState('')
@@ -63,5 +66,5 @@ export function useLoops(fog: Fog | undefined, home: [number, number] | undefine
       alive = false
     }
   }, [key, loops, failed, fog, home, km, seed])
-  return key && key === failed ? null : loops
+  return { loops: key && key === failed ? null : loops, retry: () => setFailed('') }
 }

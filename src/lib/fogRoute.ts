@@ -617,11 +617,12 @@ function newStreets(net: Streets, lit: ArrayLike<number>, before: Float64Array, 
       }
     for (let s = 0; s < after.length; s++) if (after[s] !== before[s] && counts(after[s], s) && !counts(before[s], s)) streetVotes[s]++
   }
-  const most = PHASES.length / 2
+  // most: more than half (counting half overstated what runs along the loops lit, by about 6%)
+  const half = PHASES.length / 2
   const fresh: number[] = []
-  for (let q = 0; q < pieceVotes.length; q++) if (pieceVotes[q] >= most) fresh.push(q)
+  for (let q = 0; q < pieceVotes.length; q++) if (pieceVotes[q] > half) fresh.push(q)
   let streets = 0
-  for (let s = 0; s < streetVotes.length; s++) if (streetVotes[s] >= most) streets++
+  for (let s = 0; s < streetVotes.length; s++) if (streetVotes[s] > half) streets++
   return { streets, fresh }
 }
 

@@ -82,16 +82,17 @@ const lengthOf = (xy: number[]) => {
   return m
 }
 
-/** the loop as a run a watch outlined, from `at` */
-function asRun(net: Streets, loop: Loop, at: [number, number]): Activity {
+/** the loop as a run a watch outlined, from `at`, its points `from` metres into each 100 m */
+function asRun(net: Streets, loop: Loop, at: [number, number], from = 0): Activity {
   const [dx, dy] = [(net.at[1] - at[1]) * kxAt(at[0]), (net.at[0] - at[0]) * KY]
   const corners: [number, number][] = []
   for (let i = 0; i + 1 < loop.xy.length; i += 2) corners.push([loop.xy[i] + dx, loop.xy[i + 1] + dy])
-  return run(at, corners)
+  return run(at, corners, from)
 }
 
 /** the new streets a run along the loop really lights: fog of war with it, less fog of war without it */
-const litByRun = (net: Streets, history: Activity[], loop: Loop, at: [number, number]) => fogOf(net, [...history, asRun(net, loop, at)]).streets - fogOf(net, history).streets
+const litByRun = (net: Streets, history: Activity[], loop: Loop, at: [number, number], from = 0) =>
+  fogOf(net, [...history, asRun(net, loop, at, from)]).streets - fogOf(net, history).streets
 
 /** a loop's checks: from home and back along the ways, and as long as it was asked to be */
 function isLoop(ways: Ways, loop: Loop, home: number, km: number) {
@@ -307,6 +308,9 @@ test('loops from Praterstern through the streets the forty runs left dark', () =
   const lit = new Set<number>()
   for (let p = 0; p < fog.runs.length; p++) if (fog.runs[p]) lit.add(p)
   const pl = plannerOf(ways, net)
+  // what the loops say they'd light, and what runs along them light, the watch's points from ten places along the first 100 m
+  let said = 0
+  let litAll = 0
   // the fewest new streets the best loop of each distance should find
   for (const [km, least] of [
     [5, 12],
@@ -324,6 +328,8 @@ test('loops from Praterstern through the streets the forty runs left dark', () =
       // not much of it twice
       assert.ok(loop.again <= 0.15 * loop.m, `${Math.round(loop.again)} m again of ${Math.round(loop.m)}`)
       for (const p of loop.fresh) assert.ok(!lit.has(p))
+      said += loop.streets
+      for (let from = 0; from < 100; from += 10) litAll += litByRun(net, runs, loop, runs[0].run.at, from) / 10
     }
     const [best] = loops
     assert.ok(best.streets >= least, `${best.streets} new streets in ${km} km`)
@@ -333,6 +339,8 @@ test('loops from Praterstern through the streets the forty runs left dark', () =
     // the best first, and none much like another
     for (let i = 1; i < loops.length; i++) assert.ok(loops[i].streets <= loops[i - 1].streets)
   }
+  // and over all of them, what they say is what runs along them light (counting a street that half the outlines light said 6% more)
+  assert.ok(Math.abs(said - litAll) <= 0.03 * litAll, `${said} said against ${litAll.toFixed(1)} lit`)
   // the same seed plans the same loops; another plans others
   const [a, b, c] = [planLoops(pl, fog.runs, home, 8, 1), planLoops(pl, fog.runs, home, 8, 1), planLoops(pl, fog.runs, home, 8, 2)]
   assert.deepEqual(
