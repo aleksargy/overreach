@@ -204,16 +204,19 @@ export function WorkoutRow({ w, records, bars }: { w: Workout; records?: number;
 
 /**
  * What you're typing into a field that's saved when you're done with it (the return key, a tap elsewhere, or
- * leaving the page), not with every letter: the saved value until you start, and again if it changes while you aren't.
+ * leaving the page), not with every letter: the saved value until you start, again if it changes while you aren't,
+ * and once you're done, what was kept (a title left empty is the title it was).
  */
 function useDraft(value: string, save: (v: string) => void) {
   const [draft, setDraft] = useState(value)
   const typing = useRef(false)
+  // how many times you've been done with it, so the saved value comes back even when saving changed nothing
+  const [done, setDone] = useState(0)
   const latest = useRef({ draft, value, save })
   latest.current = { draft, value, save }
   useEffect(() => {
     if (!typing.current) setDraft(value)
-  }, [value])
+  }, [value, done])
   // leaving the page with the keyboard up still keeps what's typed
   useEffect(
     () => () => {
@@ -229,6 +232,7 @@ function useDraft(value: string, save: (v: string) => void) {
     onBlur: () => {
       typing.current = false
       if (draft !== value) save(draft)
+      setDone((n) => n + 1)
     },
   }
 }

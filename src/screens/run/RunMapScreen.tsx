@@ -244,8 +244,6 @@ export function RunMapScreen() {
           }
         ctx.stroke()
       }
-      // OpenStreetMap's credit, while its lines are on the map
-      if (drawn !== credited && credit.current) credit.current.hidden = !(credited = drawn)
       // Vienna's streets, faint under the runs: none where the map opens on home, coming in as you zoom in, all there
       // by zoom 14. Only the squares in view are drawn, so a pinch stays smooth
       const k = vienna ? Math.min(1, Math.max(0, Math.log2(scale / STREETS_FROM) / Math.log2(STREETS_IN / STREETS_FROM))) : 0
@@ -256,9 +254,15 @@ export function RunMapScreen() {
         ctx.setTransform(dpr * s, 0, 0, dpr * s, dpr * ((origin[0] - cx) * scale + W / 2), dpr * ((origin[1] - cy) * scale + H / 2))
         ctx.lineWidth = 1 / s
         ctx.strokeStyle = `rgba(${fg},${a.toFixed(3)})`
-        for (const q of squares) if (seen(q.box)) ctx.stroke(q.path)
+        for (const q of squares)
+          if (seen(q.box)) {
+            ctx.stroke(q.path)
+            drawn = true
+          }
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       }
+      // OpenStreetMap's credit, while its lines are on the map: the coast and borders, or Vienna's streets
+      if (drawn !== credited && credit.current) credit.current.hidden = !(credited = drawn)
       // runs: light on the dark, each one faint, adding up where they run over each other
       ctx.globalCompositeOperation = 'lighter'
       ctx.lineCap = 'round'

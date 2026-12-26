@@ -7,7 +7,7 @@
 //   npm run screens -- --live            one mode (or --sample, --blank)
 //   npm run screens -- --race            with "Training for a race" on: a marathon two weeks out, goal 3:30
 //   npm run screens -- --vienna          live, with forty made-up runs from Praterstern in the data (tests/vienna-runs.json), so fog of war shows
-//                                        (and a loop from home, vienna-loop),
+//                                        (and a loop from home, vienna-loop, and one that didn't load, vienna-loop-offline),
 //                                        and Vienna's streets under the runs on the run map (run-map-vienna, and run-map-streets nearer still)
 //   npm run screens -- --coast           live, with the fake's runs along a made-up seafront and the map service's coast for it, so the
 //                                        run map's coastline close in shows (run-map, and run-map-close nearer still)
@@ -212,6 +212,8 @@ const SCREENS = [
             c.dispatchEvent(new WheelEvent('wheel', { deltaY: -630, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true }))
           })
         await page.waitForTimeout(900)
+        // the streets are OpenStreetMap's, so its credit is in the corner
+        await page.getByRole('link', { name: '© OpenStreetMap' }).waitFor({ timeout: 5000 })
       },
     },
   ],
@@ -244,6 +246,28 @@ const SCREENS = [
         await page.getByRole('button', { name: '10 km', exact: true }).click()
         await page.getByText('New streets').waitFor({ timeout: 30_000 })
         await page.waitForTimeout(900)
+      },
+    },
+  ],
+  // and the same with no signal the first time a loop is asked for: the ways to plan it on don't load
+  [
+    'vienna-loop-offline',
+    {
+      from: '/run',
+      async sheet(page) {
+        const way = page.locator('a[href="/run/vienna"]').first()
+        if (!(await way.count())) return false
+        await page.context().route('**/vienna-ways*', (r) => r.abort())
+        await way.click()
+        await page.waitForTimeout(1500)
+        await page.getByRole('button', { name: '10 km', exact: true }).click()
+        await page.getByText('The loop didn’t load').waitFor({ timeout: 30_000 })
+        await page.context().unroute('**/vienna-ways*')
+      },
+      // and with signal again, Try again plans it
+      async after(page) {
+        await page.getByRole('button', { name: 'Try again' }).click()
+        await page.getByText('New streets').waitFor({ timeout: 30_000 })
       },
     },
   ],
@@ -376,6 +400,12 @@ const SCREENS = [
     {
       from: '/lift/exercise/bench-press',
       async sheet(page) {
+        // its name cleared and left is its name again
+        const title = page.getByRole('textbox', { name: 'Exercise', exact: true })
+        const name = await title.inputValue()
+        await title.fill('')
+        await blur(page)
+        if ((await title.inputValue()) !== name) throw new Error(`A lift's name cleared and left reads "${await title.inputValue()}", not "${name}"`)
         await page.getByRole('button', { name: 'Works' }).click()
         await page.waitForTimeout(400)
         await page
