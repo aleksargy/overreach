@@ -23,7 +23,7 @@ import {
   type Physical,
 } from '../src/lib/football'
 import { rng } from '../src/lib/rng'
-import { recurringSlots } from '../src/lib/schedule'
+import { nextOccurrence, recurringSlots } from '../src/lib/schedule'
 
 const match = (id: string, date: string, format: Format, over: Partial<Match> = {}): Match => ({
   id,
@@ -367,15 +367,18 @@ test('a session said to be training isn’t a game, unless it’s been rated as 
   )
 })
 
+/** the weekday `dow` (0 = Sunday) `weeksAgo` weeks before the one on or before `now`, at h:m */
+function onDay(now: Date, weeksAgo: number, dow: number, h: number, m: number) {
+  const d = new Date(now)
+  d.setDate(d.getDate() - weeksAgo * 7 - ((d.getDay() - dow + 7) % 7))
+  d.setHours(h, m, 0, 0)
+  return d.toISOString()
+}
+
 test('training you do every week is a slot of its own, never the next game', () => {
   const now = new Date('2026-11-30T12:00:00')
   // Wednesday training at 19:00 and Sunday games at 10:30, four weeks of each; one Wednesday a game at the same time
-  const day = (weeksAgo: number, dow: number, h: number, m: number) => {
-    const d = new Date(now)
-    d.setDate(d.getDate() - weeksAgo * 7 - ((d.getDay() - dow + 7) % 7))
-    d.setHours(h, m, 0, 0)
-    return d.toISOString()
-  }
+  const day = (weeksAgo: number, dow: number, h: number, m: number) => onDay(now, weeksAgo, dow, h, m)
   const sessions = [
     ...[1, 2, 3, 4].map((k) => ({ id: `t${k}`, sport: 'football', start: day(k, 3, 19, 0), training: k !== 4 })),
     ...[0, 1, 2, 3].map((k) => ({ id: `g${k}`, sport: 'football', start: day(k, 0, 10, 30) })),
@@ -389,6 +392,26 @@ test('training you do every week is a slot of its own, never the next game', () 
       [0, 10, false, 4],
     ],
   )
+})
+
+test('a session that usually starts a few minutes before the hour is on the hour, not an hour early', () => {
+  const now = new Date('2026-11-30T12:00:00')
+  const day = (weeksAgo: number, dow: number, h: number, m: number) => onDay(now, weeksAgo, dow, h, m)
+  // Tuesday games at about 9:55, and Saturday ones at 23:55
+  const sessions = [
+    ...[53, 55, 55, 58].map((m, k) => ({ id: `t${k}`, sport: 'football', start: day(k + 1, 2, 9, m) })),
+    ...[1, 2, 3, 4].map((k) => ({ id: `s${k}`, sport: 'football', start: day(k, 6, 23, 55) })),
+  ] as Activity[]
+  const slots = recurringSlots(sessions, now)
+  assert.deepEqual(
+    slots.map((s) => [s.dow, s.hour, s.minute]),
+    [
+      [2, 10, 0],
+      [0, 0, 0],
+    ],
+  )
+  // so the next game is at 10:00 tomorrow
+  assert.equal(nextOccurrence(slots[0], now).getTime(), new Date('2026-12-01T10:00:00').getTime())
 })
 
 test('a season of games lines up on one pitch, each half facing the end you attacked', () => {
