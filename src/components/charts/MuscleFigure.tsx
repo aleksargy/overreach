@@ -53,19 +53,19 @@ const taper = ([cx, y0, y1, w0, w1, lean = 0]: number[]) => {
 }
 
 /**
- * A body from the front or from behind, drawn in rounded parts, each muscle filled in the lifting lilac by how much
- * work it gets against the most worked. One with none is left graphite, so what a plan leaves out shows as a gap.
+ * A body from the front or from behind, drawn in rounded parts, each muscle lit in the lifting violet by how much
+ * work it gets against the most worked. One with none is left nearly dark, so what a plan leaves out shows as a gap.
  */
-export function MuscleFigure({ side, sets, className = '' }: { side: 'front' | 'back'; sets: Partial<Record<Muscle, number>>; className?: string }) {
+export function MuscleFigure({ side, sets }: { side: 'front' | 'back'; sets: Partial<Record<Muscle, number>> }) {
   const most = Math.max(0, ...Object.values(sets))
   const fill = (m: Muscle | '-') => {
-    if (m === '-') return 'rgb(var(--ink-2))'
+    if (m === '-') return 'rgb(var(--fg) / 0.05)'
     const v = sets[m] ?? 0
-    return v > 0 && most > 0 ? `rgb(var(--strength) / ${(0.18 + 0.82 * (v / most) ** 1.3).toFixed(2)})` : 'rgb(var(--ink-3))'
+    return v > 0 && most > 0 ? `rgb(var(--lift) / ${(0.18 + 0.82 * (v / most) ** 1.3).toFixed(2)})` : 'rgb(var(--fg) / 0.09)'
   }
   return (
-    <svg viewBox="0 0 100 196" role="img" aria-label={side === 'front' ? 'From the front' : 'From behind'} className={className}>
-      <ellipse cx={50} cy={10.3} rx={8.3} ry={9.8} fill="rgb(var(--ink-2))" />
+    <svg viewBox="0 0 100 196" role="img" aria-label={side === 'front' ? 'From the front' : 'From behind'}>
+      <ellipse cx={50} cy={10.3} rx={8.3} ry={9.8} fill="rgb(var(--fg) / 0.05)" />
       {(side === 'front' ? FRONT : BACK).map(([m, kind, ...v], i) =>
         kind === 'r' ? <rect key={i} x={v[0]} y={v[1]} width={v[2]} height={v[3]} rx={v[4]} fill={fill(m)} /> : <path key={i} d={taper(v)} fill={fill(m)} />,
       )}

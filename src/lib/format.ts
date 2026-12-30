@@ -1,4 +1,5 @@
 import { differenceInCalendarDays, format, parseISO } from 'date-fns'
+import { MOVING } from './ghost'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
@@ -19,17 +20,18 @@ export function dur(totalS: number): string {
 }
 
 /** sec per km from m/s → 4:52 */
-export function pace(mps?: number): string {
-  if (!mps || mps <= 0) return '–'
-  const spk = 1000 / mps
-  return `${Math.floor(spk / 60)}:${pad(Math.round(spk % 60) % 60)}`
-}
+export const pace = (mps?: number) => (mps && mps > 0 ? clock(1000 / mps) : '–')
+
+/** A split's pace, or none for one spent standing: with only the GPS's wobble to go by, a rest between reps comes to hours a km. */
+export const splitPace = (mps: number) => (mps < MOVING ? null : pace(mps))
 
 /** sec per 100 m from m/s → 1:52 */
-export function swimPace(mps?: number): string {
-  if (!mps || mps <= 0) return '–'
-  const s = 100 / mps
-  return `${Math.floor(s / 60)}:${pad(Math.round(s % 60) % 60)}`
+export const swimPace = (mps?: number) => (mps && mps > 0 ? clock(100 / mps) : '–')
+
+/** A reading as its number and its unit, for where the two are set apart: "66 ms" is "66" and "ms", "19:33" has no unit. */
+export function numAndUnit(said: string): [num: string, unit: string] {
+  const at = said.indexOf(' ')
+  return at < 0 ? [said, ''] : [said.slice(0, at), said.slice(at + 1)]
 }
 
 export const kmh = (mps?: number) => (mps ? mps * 3.6 : 0)
@@ -49,8 +51,6 @@ export function signed(x: number, dp = 1): string {
   const v = x.toFixed(dp)
   return x > 0 ? `+${v}` : x < 0 ? `−${v.slice(1)}` : v
 }
-
-export const thousands = (n: number) => Math.round(n).toLocaleString('en-GB')
 
 export function dayLabel(iso: string, now = new Date()): string {
   const d = parseISO(iso)

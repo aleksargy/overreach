@@ -1,8 +1,9 @@
-import { ArrowLeftRight } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { useLocation, useNavigate } from 'react-router'
+import { Glyph } from '../../components/icons/Glyph'
+import { Sprite } from '../../components/light/Sprite'
 import { Sheet } from '../../components/ui/Sheet'
-import { Segmented, Stepper, inputCls } from '../../components/ui/bits'
+import { Lit, Row, Rows, Segmented, Stepper, inputCls, plainText } from '../../components/ui/bits'
 import { useStore } from '../../data/store'
 import type { Activity, Format, Match, MatchPoint, Position } from '../../data/types'
 import { useUi } from '../../data/ui'
@@ -20,11 +21,14 @@ export function LogMatchSheet() {
   // a session you said was training opens as one
   const training = useStore((s) => open && !sheet.matchId && !!sheet.activityId && s.training.includes(sheet.activityId))
   return (
-    <Sheet open={open} onClose={close} title={open && sheet.matchId ? 'Edit match' : training ? 'Training' : 'Log a match'}>
+    <Sheet open={open} onClose={close} hue="football" title={open && sheet.matchId ? 'Edit match' : training ? 'Training' : 'Match'}>
       {open && <Form key={(sheet.activityId ?? '') + (sheet.matchId ?? '')} activityId={sheet.activityId} matchId={sheet.matchId} />}
     </Sheet>
   )
 }
+
+/** a recording in a line: when, how far, and its sprints (how long, before its stream's been read) */
+const about = (a: Activity) => [fmt(a.start, 'EEE d MMM'), `${km(a.distanceM, 1)} km`, a.football ? `${a.football.sprints} sprints` : dur(a.durationS)].join(' · ')
 
 function Form({ activityId, matchId }: { activityId?: string; matchId?: string }) {
   const w = useWorld()
@@ -48,6 +52,8 @@ function Form({ activityId, matchId }: { activityId?: string; matchId?: string }
 
   const [linked, setLinked] = useState<string | undefined>(editing?.activityId ?? activityId ?? candidates.find((a) => !w.matchByActivity.has(a.id))?.id)
   const linkedAct = linked ? w.byId.get(linked) : undefined
+  // the recording is a row; a tap on it lists the others, and No watch
+  const [picking, setPicking] = useState(false)
   // what you usually play, from your games: there are no football settings
   const usual = useMemo(() => usualOf(w.matches), [w])
   const usualFormat = usual.format ?? 11
@@ -84,6 +90,13 @@ function Form({ activityId, matchId }: { activityId?: string; matchId?: string }
     // only when you pick a different recording
     if (!editing && linkedAct) pickFormat(linkedAct.training ? 'training' : guess(linkedAct))
   }, [linked, editing])
+
+  const pickRecording = (id?: string) => {
+    setLinked(id)
+    setPicking(false)
+    // training is a recording's: with no watch it's a game again
+    if (!id && training) pickFormat(editing?.format ?? usualFormat)
+  }
 
   const suggestions = useMemo(() => suggestPoints(w.matches.filter((m) => m.id !== matchId)), [w, matchId])
   const tooMany = goals + assists > scoreFor
@@ -134,142 +147,102 @@ function Form({ activityId, matchId }: { activityId?: string; matchId?: string }
     setTimeout(() => showReveal(m.id), 260)
   }
 
+  const others = candidates.filter((a) => a.id !== linked)
   return (
-    <div className="flex flex-col gap-7 pb-2">
-      <div>
-        <div className="label mb-2.5">Watch recording</div>
-        <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4">
-          {candidates.map((a) => (
-            <button
-              key={a.id}
-              onClick={() => setLinked(a.id)}
-              className={`press min-w-[150px] shrink-0 rounded-[18px] p-3.5 text-left transition-colors ${linked === a.id ? 'bg-fg text-ink-0' : 'bg-ink-2'}`}
-            >
-              <span className={`block text-[12.5px] font-semibold ${linked === a.id ? 'text-ink-0/60' : 'text-fg-3'}`}>{fmt(a.start, 'EEE d MMM')}</span>
-              <span className="mt-1.5 block truncate text-[15px] font-bold leading-tight">{a.name}</span>
-              <span className={`mt-0.5 block text-[13px] font-medium ${linked === a.id ? 'text-ink-0/60' : 'text-fg-3'}`}>
-                {dur(a.durationS)} · {km(a.distanceM, 1)} km
-              </span>
-            </button>
-          ))}
-          <button
-            onClick={() => {
-              setLinked(undefined)
-              // training is a recording's: with no watch it's a game again
-              if (training) pickFormat(editing?.format ?? usualFormat)
-            }}
-            className={`press min-w-[130px] shrink-0 rounded-[18px] p-3.5 text-left transition-colors ${!linked ? 'bg-fg text-ink-0' : 'bg-ink-2'}`}
-          >
-            <span className={`text-[12.5px] font-semibold ${!linked ? 'text-ink-0/60' : 'text-fg-3'}`}>No watch</span>
-            <span className={`mt-1.5 block text-[13.5px] leading-snug ${!linked ? 'text-ink-0' : 'text-fg-2'}`}>Rate it from what you log</span>
-          </button>
-        </div>
-      </div>
+    <>
+      {(linkedAct || candidates.length > 0) && (
+        <Rows>
+          <Row
+            onClick={() => setPicking(!picking)}
+            lead={linkedAct && <Sprite name={training ? 'cone' : 'ball'} id={linkedAct.id} />}
+            title={linkedAct ? linkedAct.name : 'No watch'}
+            sub={linkedAct && about(linkedAct)}
+            mid={<Glyph name={picking ? 'up' : 'down'} size={18} />}
+            chev={false}
+          />
+          {picking && others.map((a) => <Row key={a.id} onClick={() => pickRecording(a.id)} lead={<Sprite name="ball" id={a.id} />} title={a.name} sub={about(a)} chev={false} />)}
+          {picking && linked && <Row onClick={() => pickRecording()} title="No watch" chev={false} className="nolead" />}
+        </Rows>
+      )}
 
-      <div>
-        <div className="label mb-2.5">Format</div>
-        <Segmented<Format | 'training'>
-          size="sm"
-          value={format}
-          onChange={pickFormat}
-          options={[...FORMATS.map((f) => ({ value: f, label: `${f}s` })), ...(linked ? [{ value: 'training' as const, label: 'Training', grow: 1.6 }] : [])]}
-        />
-      </div>
+      <div className="lab">Format</div>
+      <Segmented<Format | 'training'>
+        kind="pick"
+        value={format}
+        onChange={pickFormat}
+        options={[...FORMATS.map((f) => ({ value: f, label: `${f}s` })), ...(linked ? [{ value: 'training' as const, label: 'Training' }] : [])]}
+      />
 
       {!training && (
         <>
-          <div className="ruled py-5">
-            <div className="grid grid-cols-[1fr_auto_1fr] items-start gap-2">
-              <div className="flex flex-col items-center gap-3">
-                <input
-                  aria-label="Your team"
-                  value={team}
-                  onChange={(e) => {
-                    setTeam(e.target.value)
-                    setTeamTyped(true)
-                  }}
-                  placeholder="Your team"
-                  className="display w-full bg-transparent text-center text-[17px] font-bold text-fg placeholder:text-fg-4 focus:outline-none"
-                />
-                <Stepper value={scoreFor} onChange={setFor} big stack />
-              </div>
-              <button
-                aria-label="Swap team names"
-                onClick={() => (setTeam(opponent), setOpponent(team), setTeamTyped(true))}
-                className="press -mt-1 grid h-8 w-8 place-items-center rounded-full text-fg-3"
-              >
-                <ArrowLeftRight size={15} strokeWidth={1.75} />
-              </button>
-              <div className="flex flex-col items-center gap-3">
-                <input
-                  aria-label="Opponent"
-                  value={opponent}
-                  onChange={(e) => setOpponent(e.target.value)}
-                  placeholder="Opponent"
-                  className="display w-full bg-transparent text-center text-[17px] font-bold text-fg-2 placeholder:text-fg-4 focus:outline-none"
-                />
-                <Stepper value={scoreAgainst} onChange={setAgainst} big stack />
-              </div>
-            </div>
-          </div>
-
-          <div className="-mt-2 grid grid-cols-2 gap-2">
-            <Stepper label="Your goals" value={goals} onChange={setGoals} />
-            <Stepper label="Assists" value={assists} onChange={setAssists} />
-          </div>
-          {tooMany && <p className="-mt-4 text-[13.5px] text-bad">That’s more goals and assists than your team scored. Check the score.</p>}
-
-          <div>
-            <div className="label mb-2.5">Where you played</div>
-            <Segmented
-              size="sm"
-              value={position}
-              onChange={(v) => {
-                setPosition(v)
-                setPositionPicked(true)
-              }}
-              options={POSITIONS.map((x) => ({ value: x.key, label: x.label }))}
-            />
-          </div>
-
-          <div>
-            <div className="label mb-2.5">How it went</div>
-            <PointsEditor points={points} onChange={setPoints} suggestions={suggestions} />
-          </div>
-
-          <div>
-            <div className="flex items-baseline justify-between gap-3">
-              <span className="label">How did you play?</span>
-              <span className="display text-[19px] font-bold leading-none">{FEEL[feel]}</span>
-            </div>
+          {/* the score, as it's read out: a side's name on its line and what it scored at the end of it; then yours */}
+          <div className="lab">Your team</div>
+          <div className="side">
             <input
-              type="range"
-              min={1}
-              max={10}
-              step={1}
-              value={feel}
-              onChange={(e) => setFeel(Number(e.target.value))}
-              aria-label="How did you play, 1 to 10"
-              className="feel mt-3 w-full"
-              style={{ ['--p' as string]: `${((feel - 1) / 9) * 100}%` }}
+              className={inputCls}
+              aria-label="Your team"
+              value={team}
+              onChange={(e) => {
+                setTeam(e.target.value)
+                setTeamTyped(true)
+              }}
+              autoCapitalize="words"
+              {...plainText}
             />
-            <div className="mt-1 flex justify-between text-[12px] tabular-nums text-fg-4">
-              <span>1</span>
-              <span>{feel}/10</span>
-              <span>10</span>
-            </div>
+            <Stepper label="goals for your team" value={scoreFor} onChange={setFor} />
           </div>
+          <div className="lab">Against</div>
+          <div className="side">
+            <input className={inputCls} aria-label="Who you played" value={opponent} onChange={(e) => setOpponent(e.target.value)} autoCapitalize="words" {...plainText} />
+            <Stepper label="goals against" value={scoreAgainst} onChange={setAgainst} />
+          </div>
+          <div className="side gap">
+            <span className="lab">Your goals</span>
+            <Stepper label="goals" value={goals} onChange={setGoals} />
+          </div>
+          <div className="side">
+            <span className="lab">Assists</span>
+            <Stepper label="assists" value={assists} onChange={setAssists} />
+          </div>
+          {tooMany && <p className="bad text-[14px] font-medium">More than your team scored</p>}
 
-          <div>
-            <div className="label mb-2.5">Anything else</div>
-            <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} placeholder="Calf was tight, pitch was a swamp…" className={`${inputCls} h-auto py-3`} />
+          <div className="lab">Where you played</div>
+          <Segmented
+            kind="pick"
+            value={position}
+            onChange={(v) => {
+              setPosition(v)
+              setPositionPicked(true)
+            }}
+            options={POSITIONS.map((x) => ({ value: x.key, label: x.label }))}
+          />
+
+          <div className="lab felt">
+            How it felt<b>{FEEL[feel]}</b>
           </div>
+          <input
+            type="range"
+            min={1}
+            max={10}
+            step={1}
+            value={feel}
+            onChange={(e) => setFeel(Number(e.target.value))}
+            aria-label="How it felt, 1 to 10"
+            aria-valuetext={FEEL[feel]}
+            className="feel"
+            style={{ '--p': `${((feel - 1) / 9) * 100}%` } as CSSProperties}
+          />
+
+          <PointsEditor points={points} onChange={setPoints} suggestions={suggestions} />
+
+          <div className="lab">Notes</div>
+          <textarea className={inputCls} rows={2} aria-label="Notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
         </>
       )}
 
-      <button onClick={submit} disabled={busy} className="btn-primary w-full disabled:opacity-60">
-        {training ? 'Save as training' : busy ? 'Crunching…' : editing ? 'Save and re-rate' : 'Rate my game'}
-      </button>
-    </div>
+      <Lit onClick={submit} disabled={busy} ctr className="gap2">
+        {training ? 'Save as training' : 'Save'}
+      </Lit>
+    </>
   )
 }

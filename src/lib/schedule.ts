@@ -8,7 +8,6 @@ export interface Slot {
   hour: number
   minute: number
   count: number
-  kind?: string
   /** football you train at, not a game */
   training?: boolean
 }
@@ -32,14 +31,14 @@ export function recurringSlots(activities: Activity[], now = new Date()): Slot[]
     if (list.length < 4) continue
     const d = list[list.length - 1].d
     const mins = list.map((x) => getHours(x.d) * 60 + getMinutes(x.d)).sort((a, b) => a - b)
-    const med = mins[Math.floor(mins.length / 2)]
+    // the middle start to the quarter hour, as a whole: 9:55 is 10:00, and 23:55 midnight the day after
+    const at = Math.round(mins[Math.floor(mins.length / 2)] / 15) * 15
     slots.push({
       sport: list[0].a.sport,
-      dow: getDay(d),
-      hour: Math.floor(med / 60),
-      minute: (Math.round((med % 60) / 15) * 15) % 60,
+      dow: (getDay(d) + Math.floor(at / 1440)) % 7,
+      hour: Math.floor(at / 60) % 24,
+      minute: at % 60,
       count: list.length,
-      kind: list[0].a.kind,
       training: list[0].a.training,
     })
   }

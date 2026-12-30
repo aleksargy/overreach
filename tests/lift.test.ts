@@ -731,31 +731,16 @@ test('sets are drawn as bars as tall as their weight: a pyramid steps down, a ra
       ex,
       kgs.map((kg) => ({ kg })),
       bodyKg,
-    ).map((b) => [Math.round(b.rise * 100) / 100, b.top])
+    ).map((h) => Math.round(h * 100) / 100)
   // straight sets are level, all at the working weight
-  assert.deepEqual(bars(bench, [60, 60, 60]), [
-    [1, true],
-    [1, true],
-    [1, true],
-  ])
+  assert.deepEqual(bars(bench, [60, 60, 60]), [1, 1, 1])
   // a ramp: 60 on the way to 80 is three quarters of it, which is as short as a bar gets
-  assert.deepEqual(bars(squat, [60, 80, 80]), [
-    [0, false],
-    [1, true],
-    [1, true],
-  ])
+  assert.deepEqual(bars(squat, [60, 80, 80]), [0, 1, 1])
   // a pyramid on the belt: body weight counts, so +15, +5 and nothing at 78 kg are 93, 83 and 78
-  assert.deepEqual(bars(dips, [15, 5, undefined], 78), [
-    [1, true],
-    [0.57, false],
-    [0.35, false],
-  ])
+  assert.deepEqual(bars(dips, [15, 5, undefined], 78), [1, 0.57, 0.35])
   // nothing to load, or no weight yet: level
-  assert.deepEqual(bars(pushUp, [undefined, undefined]), [
-    [1, true],
-    [1, true],
-  ])
-  assert.deepEqual(bars(bench, [undefined]), [[1, true]])
+  assert.deepEqual(bars(pushUp, [undefined, undefined]), [1, 1])
+  assert.deepEqual(bars(bench, [undefined]), [1])
   // a workout's sets as the target plans them: each one's own, and the headline past the end of them
   const t = next(squat, session(squat, 3, [set(60, 9), set(80, 5), set(80, 5)]))
   assert.deepEqual(
@@ -918,12 +903,12 @@ test('sessions take what the exercise is on when they don’t say, and a change 
 test('a session is drawn as its sets: a group of bars a lift, the ones that were new bests marked', () => {
   const first = both(10, [bench, [set(60, 8), set(60, 8)]], [squat, [set(60, 9), set(80, 5)]])
   const then = both(3, [bench, [set(60, 9), set(60, 8), set(45, 12, 'drop')]], [squat, [set(60, 9), set(80, 5), set(80, 6)]])
-  const drawn = (w: Workout) => sessionBars(w, [then, first], byId).map((l) => [l.exerciseId, l.bars.map((b) => `${b.rise}${b.top ? ' top' : ''}${b.best ? ' best' : ''}`)])
+  const drawn = (w: Workout) => sessionBars(w, [then, first], byId).map((l) => [l.exerciseId, l.bars.map((b) => `${b.rise}${b.best ? ' best' : ''}`)])
   assert.deepEqual(drawn(then), [
     // nine where eight was the most; the drop set isn't one of the sets that count, so it isn't drawn
-    ['bench-press', ['1 top best', '1 top']],
+    ['bench-press', ['1 best', '1']],
     // the ramp set is as short as a bar gets, and of the two at 80 the six is the best
-    ['back-squat', ['0', '1 top', '1 top best']],
+    ['back-squat', ['0', '1', '1 best']],
   ])
   // the first session of a lift has nothing before it to beat
   assert.deepEqual(

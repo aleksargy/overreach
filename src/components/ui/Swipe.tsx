@@ -6,25 +6,13 @@ import { useRef, type ReactNode } from 'react'
  * calls onSwipe, and the parent's AnimatePresence folds the gap closed. A tap
  * still taps; a drag never does.
  */
-export function Swipeable({
-  onSwipe,
-  hint,
-  surface = '',
-  className = '',
-  children,
-}: {
-  onSwipe: () => void
-  hint: string
-  surface?: string
-  className?: string
-  children: ReactNode
-}) {
+export function Swipeable({ onSwipe, hint, children }: { onSwipe: () => void; hint: string; children: ReactNode }) {
   const x = useMotionValue(0)
   const hintOpacity = useTransform(x, [-110, -30], [1, 0])
   const dragged = useRef(false)
   return (
-    <motion.div className={`relative overflow-hidden ${className}`} exit={{ height: 0, opacity: 0, transition: { duration: 0.22 } }}>
-      <motion.span aria-hidden style={{ opacity: hintOpacity }} className="absolute inset-y-0 right-5 flex items-center text-[13px] font-medium text-fg-3">
+    <motion.div className="swipe relative overflow-hidden" exit={{ height: 0, opacity: 0, transition: { duration: 0.22 } }}>
+      <motion.span aria-hidden style={{ opacity: hintOpacity }} className="absolute inset-y-0 right-[var(--gut)] flex items-center text-[15px] font-semibold text-fg-3">
         {hint}
       </motion.span>
       <motion.div
@@ -43,7 +31,7 @@ export function Swipeable({
           e.preventDefault()
           e.stopPropagation()
         }}
-        className={`relative touch-pan-y ${surface}`}
+        className="relative touch-pan-y"
       >
         {children}
       </motion.div>

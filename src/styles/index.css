@@ -1,123 +1,135 @@
-@import '@fontsource-variable/bricolage-grotesque/standard.css';
-@import '@fontsource-variable/manrope/wght.css';
+/* M PLUS 1, the one face: the Latin files only, so the Japanese ones the package carries never ship */
+@font-face {
+  font-family: 'M PLUS 1 Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('../../node_modules/@fontsource-variable/m-plus-1/files/m-plus-1-latin-wght-normal.woff2') format('woff2-variations');
+  unicode-range:
+    U+20-7E, U+A0-FF, U+131, U+152-153, U+2BC, U+2C6, U+2DA, U+2DC, U+300-301, U+303-304, U+308-309, U+323, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A,
+    U+2044, U+20AC, U+2122, U+2212, U+2215;
+}
+@font-face {
+  font-family: 'M PLUS 1 Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('../../node_modules/@fontsource-variable/m-plus-1/files/m-plus-1-latin-ext-wght-normal.woff2') format('woff2-variations');
+  unicode-range:
+    U+100-130, U+134-148, U+14A-151, U+154-17E, U+18F, U+192, U+1A0-1A1, U+1AF-1B0, U+1C4-1CC, U+1E6-1E7, U+1EA-1EB, U+1FA-21B, U+226-227, U+22A-233, U+237, U+259, U+2C7, U+2C9,
+    U+2DD, U+1E80-1E85, U+1E9E, U+1EF2-1EF9, U+2020;
+}
 
 @tailwind base;
 @tailwind components;
-@tailwind utilities;
 
 /*
-  Floodlight. Graphite and big rounded tiles: each tab has one hero tile tinted
-  in its own muted colour, and everything else sits on plain graphite tiles.
-  Colour is soft, never neon, and nothing glows or blurs. The rules and the
-  mockups are in docs/design/floodlight.md. Values are RGB triplets so Tailwind
-  opacity modifiers work (bg-run/20).
+  The PS2 look: light on the dark. The page is near black with a fog in the tab's colour behind it; nothing sits on a
+  tile or in a box. Each tab opens on a ring of light, rows are split by hairlines that fade out at both ends, and what
+  you press is a bare glyph or a word: the one thing a screen is for is its word, lit and breathing. The rules are in
+  docs/design/ps2.md. Colours are RGB triplets, so each can be made fainter where it's used (rgb(var(--line) / 0.14));
+  a tab's own (--c, --c2 and the glow --rgb) come from the .h-… class of the screen, sheet or bar something is in.
 */
 :root {
   color-scheme: dark;
-  /* graphite: the page, tiles and sheets, then the tab bar, chips and hairlines inside a tile, then pressed */
-  --ink-0: 16 18 20;
-  --ink-1: 26 29 32;
-  --ink-2: 35 39 43;
-  --ink-3: 44 49 54;
-  /* dashed outlines: a planned game, "+ New" */
-  --line-2: 58 63 68;
-  /* text, from the solid pill down to placeholders */
-  --fg: 235 233 228;
-  --fg-2: 185 188 184;
-  --fg-3: 142 145 143;
-  --fg-4: 93 97 99;
+  /* the page, and what a sheet is made of under its cloud */
+  --ink-0: 2 2 7;
+  --ink-1: 12 9 32;
+  /* text, from the brightest down to an idle tab */
+  --fg: 244 246 255;
+  --fg-2: 196 201 224;
+  --fg-3: 151 157 186;
+  --fg-4: 118 124 155;
+  /* hairlines, at about a seventh */
+  --line: 196 208 255;
 
-  /*
-    Each tab's set: the colour itself (lines, bars, dots), a tint (the hero tile
-    behind it), a label colour for small text on the tint, and a brighter
-    headline colour for the hero's big text on the tint.
-  */
-  /* sage: football, Today's week, and anything new (a best, the one thing worth a look) */
-  --football: 196 211 155;
-  --football-tint: 37 43 32;
-  --football-label: 169 181 138;
-  --football-head: 213 226 173;
-  /* dusty blue: running, a game to rate, the next game */
-  --run: 138 160 191;
-  --run-tint: 29 35 44;
-  --run-label: 147 166 194;
-  --run-head: 201 214 234;
-  /* mauve: weight */
-  --body: 199 166 184;
-  --body-tint: 38 31 36;
-  --body-label: 184 160 173;
-  --body-head: 230 211 221;
-  /* lilac: lifting */
-  --strength: 169 159 196;
-  --strength-tint: 34 31 42;
-  --strength-label: 179 171 207;
-  --strength-head: 221 214 238;
-  /* the match rating, and the player card's metal */
-  --gold: 199 176 120;
-  --gold-tint: 38 34 23;
-  --gold-label: 199 176 120;
-  --gold-head: 227 210 157;
-  /* the rating's lines on the gold tint, and the quiet ones */
-  --gold-read: 216 208 184;
-  --gold-quiet: 166 156 128;
+  /* three tabs' lights as triplets, for what --c can't do: a selection, a muscle by how much it's worked, heart rate */
+  --today: 127 168 255;
+  --lift: 183 155 255;
+  --body: 255 143 182;
+  /* a rating, the player's overall */
+  --gold: 255 233 143;
+  /* anything new: a best, the one reading worth a look */
+  --new: 255 224 102;
+  /* better or worse */
+  --good: 132 240 180;
+  --bad: 255 147 174;
+  /* heart-rate zones in Garmin's order */
+  --z1: 130 150 205;
+  --z2: 110 205 240;
+  --z3: 120 232 165;
+  --z4: 255 226 110;
+  --z5: 255 120 165;
 
-  /* sleep stages that aren't another colour: deep, and light */
-  --sleep-deep: 111 134 171;
-  --sleep-light: 63 69 80;
-  /* the heatmap's pitch, darker than a tile, and its lines */
-  --pitch: 22 25 28;
-  --pitch-line: 46 51 56;
-  /* the player card: a black body with a figure on it; the tier's metal (.metal-gold and so on) does the edge and the lettering */
-  --card-top: 43 44 49;
-  --card-mid: 22 23 26;
-  --card-end: 12 12 14;
-  --card-figure: 47 48 53;
-
-  /* a plate on the bar: lilac at 30% on a tile, made solid so the bar doesn't show through it */
-  --plate: 69 68 81;
-
-  /* the other sports */
-  --ride: 127 181 173;
-  --swim: 147 180 201;
-  --other: 150 160 166;
-
-  /* heart-rate zones in Garmin's order, muted */
-  --z1: 147 169 201;
-  --z2: 148 184 158;
-  --z3: 216 207 140;
-  --z4: 208 164 106;
-  --z5: 201 131 131;
-
-  /* better or worse, and the Sample data pill */
-  --good: 163 196 169;
-  --bad: 196 140 140;
-  --warn: 208 178 122;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* the side margin */
+  --gut: 24px;
 
   /* the status bar and the home indicator, as variables so the screenshots can stand in for an iPhone */
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
-  /* the floating tab bar, 26 px off the foot of the screen, and the room under it */
-  --tabbar-h: 60px;
-  --tabbar-gap: 26px;
+  /* the tab bar: five tabs on the dark, their names a little over the home indicator. --nav-h is 0 on a pushed screen */
+  --tabbar-h: 68px;
+  --tabbar-gap: max(20px, calc(var(--safe-bottom) - 4px));
+  --nav-h: var(--tabbar-h);
   --mini-h: 0px;
   /* where a screen's content starts under the status bar: 58 px down the screen, and at least 32 px
      below the status bar, because iOS frosts the band just under it */
   --top: max(32px, calc(58px - var(--safe-top)));
-  /* the top edge: the status bar and that band, painted over, so nothing sits in them and content
+  /* the top edge: the status bar and that band, faded to the dark, so nothing sits in them and content
      scrolls away under them */
   --edge: calc(var(--safe-top) + var(--top) - 4px);
-  /* the room under a sheet's last pill: clear of the home indicator, or just a little over the keyboard */
+  /* the room under a sheet's last line: clear of the home indicator, or just a little over the keyboard */
   --sheet-foot: max(16px, var(--safe-bottom));
 }
 /* the keyboard is up (src/data/keyboard.ts) */
 :root[data-kb] {
   --sheet-foot: 12px;
 }
+/* a pushed screen (the shell says so): the tab bar is away */
+:root[data-deep] {
+  --nav-h: 0px;
+}
+
+/* a tab's colours, for whatever sits in a screen, a sheet or the bar of that tab */
+.h-today {
+  --c: #7fa8ff;
+  --c2: #a9c4ff;
+  --rgb: 92, 140, 255;
+  --fog: var(--fog-today);
+}
+.h-run {
+  --c: #5fe3f0;
+  --c2: #9aedf6;
+  --rgb: 60, 205, 235;
+  --fog: var(--fog-run);
+}
+.h-football {
+  --c: #66e89a;
+  --c2: #a4f3c2;
+  --rgb: 60, 220, 130;
+  --fog: var(--fog-football);
+}
+.h-lift {
+  --c: #b79bff;
+  --c2: #d2c2ff;
+  --rgb: 160, 125, 255;
+  --fog: var(--fog-lift);
+}
+.h-body {
+  --c: #ff8fb6;
+  --c2: #ffbdd3;
+  --rgb: 255, 110, 160;
+  --fog: var(--fog-body);
+}
 
 @layer base {
+  /* the dark is the page's own, so the fog (fixed, behind everything) shows through the body */
+  html {
+    background: rgb(var(--ink-0));
+  }
   html,
   body {
-    background: rgb(var(--ink-0));
     color: rgb(var(--fg));
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -128,7 +140,7 @@
   #root {
     min-height: 100%;
   }
-  /* The page starts under the status bar; floating bars keep clear of the home indicator themselves.
+  /* The page starts under the status bar; what's fixed to the foot keeps clear of the home indicator itself.
      iOS lays a home-screen app out a status bar short of the screen (812 of 874 points on an iPhone
      16 Pro) but draws it full screen, so on a page shorter than that, everything fixed to the foot
      sat a status bar too high. A page at least a screen tall puts it back: main.tsx gives the
@@ -140,19 +152,25 @@
   body {
     margin: 0;
     font-family: theme('fontFamily.sans');
-    font-size: 15px;
+    font-size: 17px;
     font-weight: 500;
-    line-height: 1.42;
+    line-height: 1.45;
     overscroll-behavior-y: none;
+    -webkit-text-size-adjust: 100%;
   }
-  /* paint over the top edge, so content scrolls away under it rather than through the frost */
+  /* a screen sliding in never makes the page scroll sideways */
+  #root {
+    overflow-x: clip;
+  }
+  /* fade the top edge to the dark, so content scrolls away under it rather than through the frost */
   body::before {
     content: '';
     position: fixed;
     inset: 0 0 auto;
-    height: var(--edge);
-    background: rgb(var(--ink-0));
+    height: calc(var(--edge) + 18px);
+    background: linear-gradient(180deg, rgb(var(--ink-0) / 0.96) calc(var(--edge) - 12px), rgb(var(--ink-0) / 0));
     z-index: 40;
+    pointer-events: none;
   }
   /* while you type it keeps to the top of what you can see, should iOS slide the page to show the field */
   :root[data-kb] body::before {
@@ -169,6 +187,7 @@
     -webkit-user-select: none;
     user-select: none;
     touch-action: manipulation;
+    text-align: inherit;
   }
   input[type='number']::-webkit-inner-spin-button,
   input[type='number']::-webkit-outer-spin-button {
@@ -179,292 +198,3051 @@
     -moz-appearance: textfield;
   }
   :focus-visible {
-    outline: 2px solid rgb(var(--fg));
+    outline: 2px solid #9aedf6;
     outline-offset: 2px;
     border-radius: 6px;
   }
   ::selection {
-    background: rgb(var(--football) / 0.3);
+    background: rgb(var(--today) / 0.4);
+  }
+  canvas {
+    display: block;
   }
 }
 
-@layer components {
-  /* side gutter that also clears a landscape notch */
-  .gutter {
-    padding-left: max(16px, env(safe-area-inset-left, 0px));
-    padding-right: max(16px, env(safe-area-inset-right, 0px));
-  }
+/* ---- the frame: the fog behind everything, a screen, and what keeps to the visible screen ---- */
 
-  /* a layer over the whole screen (a sheet, the logger) that keeps to what you can see: while the keyboard
-     is up it ends where the keyboard starts, and it follows the page if iOS slides it to show a field */
-  .layer {
-    position: fixed;
-    inset: 0;
-  }
-  :root[data-kb] .layer {
-    top: var(--vv-top, 0px);
-    bottom: auto;
-    height: var(--vv-h, 100%);
-  }
-  /* while you type, the tab bar and the minimised workout get out of the way */
-  :root[data-kb] .kb-hide {
-    visibility: hidden;
-  }
-
-  /* ---- type: Bricolage Grotesque for anything big, Manrope for everything else ---- */
-  .display {
-    font-family: theme('fontFamily.display');
-    letter-spacing: -0.02em;
-  }
-  /* a screen's title */
-  .t-page {
-    @apply display text-[30px] font-extrabold leading-[1.1];
-  }
-  /* the small label at the top of a tile */
-  .t-section {
-    @apply text-[12.5px] font-semibold leading-4 text-fg-3;
-  }
-  /* a back-page headline */
-  .t-story {
-    @apply display text-balance text-[33px] font-extrabold leading-[1.02];
-    letter-spacing: -0.025em;
-  }
-  /* names in rows and tiles */
-  .t-name {
-    @apply text-[15px] font-bold leading-5;
-  }
-  /* the label above a value */
-  .label {
-    @apply text-[12.5px] font-semibold leading-4 text-fg-3;
-  }
-  /* secondary line: dates, units, context */
-  .meta {
-    @apply text-[13px] font-medium leading-[18px] text-fg-3;
-  }
-  /* a number on a tile */
-  .num {
-    @apply display font-bold leading-none;
-  }
-  /* the hero number: big and heavy */
-  .num-hero {
-    @apply display font-extrabold leading-[0.9];
-    letter-spacing: -0.04em;
-  }
-  /* the unit after a number */
-  .unit {
-    @apply ml-1 font-sans text-[13px] font-semibold tracking-normal text-fg-3;
-  }
-
-  /* ---- surfaces: graphite tiles, no borders, no shadows ---- */
-  .tile {
-    @apply rounded-tile bg-ink-1 p-4;
-  }
-  /* the one tinted tile a tab leads with; its set gives the colour (bg-run-tint) */
-  .hero {
-    @apply rounded-hero p-[18px];
-  }
-  /* a tile inside a tile, or in a sheet, steps up a shade */
-  .tile .tile,
-  .sheet .tile {
-    @apply bg-ink-2;
-  }
-  /* rows inside one tile, split by hairlines that start after the icon */
-  .list > * {
-    position: relative;
-  }
-  .list > * + *::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    right: 0;
-    left: var(--inset, 0px);
-    height: 1px;
-    background: rgb(var(--ink-2));
-  }
-  .sheet .list > * + *::before,
-  .tile .tile .list > * + *::before {
-    background: rgb(var(--ink-3));
-  }
-  /* rows on the page get a tile of their own */
-  .ruled {
-    @apply rounded-tile bg-ink-1 px-4;
-  }
-  .sheet .ruled {
-    @apply bg-ink-2;
-  }
-  /* a hairline */
-  .rule {
-    height: 1px;
-    background: rgb(var(--ink-2));
-  }
-  /* bars are capsules: faint in their colour, and the one that matters solid; set --h to colour them */
-  .faint {
-    border-radius: 5px;
-    background: rgb(var(--h, var(--fg)) / 0.2);
-  }
-  .solid {
-    border-radius: 5px;
-    background: rgb(var(--h, var(--fg)));
-  }
-
-  /* ---- pills: anything you press or pick ---- */
-  .press {
-    @apply transition duration-150 ease-snap active:scale-[0.98] active:opacity-80;
-  }
-  .btn {
-    @apply press inline-flex h-[50px] items-center justify-center gap-2 rounded-full px-6 text-[15px] font-bold;
-  }
-  .btn-primary {
-    @apply btn bg-fg text-ink-0;
-  }
-  .btn-ghost {
-    @apply btn bg-ink-2 text-fg;
-  }
-  .chip {
-    @apply press inline-flex h-9 items-center gap-1.5 rounded-full bg-ink-1 px-3.5 text-[13px] font-semibold text-fg-2;
-  }
-  .sheet .chip,
-  .tile .chip {
-    @apply bg-ink-2;
-  }
-  .chip.chip-on {
-    @apply bg-fg text-ink-0;
-  }
-  /* a status pill, on its colour at about an eighth; set --p to colour it */
-  .pill {
-    @apply inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-1 text-[12.5px] font-bold leading-4;
-    color: rgb(var(--p, var(--fg-2)));
-    background: rgb(var(--p, var(--fg-2)) / 0.13);
-  }
-  /* a round 40 px button: + and the like are solid, the rest graphite */
-  .round {
-    @apply press grid h-10 w-10 shrink-0 place-items-center rounded-full bg-ink-2 text-fg;
-  }
-  .sheet .round {
-    @apply bg-ink-3;
-  }
-  .round.round-on {
-    @apply bg-fg text-ink-0;
-  }
-  .link {
-    @apply press inline-flex items-center gap-0.5 text-[13px] font-semibold text-fg-3;
-  }
-  /* the track a set of options sits on (Segmented): graphite, the picked one a solid pill */
-  .seg {
-    @apply flex rounded-full bg-ink-1 p-1;
-  }
-  .sheet .seg,
-  .tile .seg {
-    @apply bg-ink-2;
-  }
-  .no-scrollbar::-webkit-scrollbar {
-    display: none;
-  }
-  .no-scrollbar {
-    scrollbar-width: none;
-  }
+/* the fog in each tab's colour, drawn once at start-up (components/light/fog.ts); the one for the screen you're on
+   shows (the screen names its colour on the root) */
+.fog {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: var(--fog) center / 100% 100% no-repeat;
+  opacity: 0;
+  transition: opacity 0.3s;
+  pointer-events: none;
+}
+:root[data-hue='today'] .fog.h-today,
+:root[data-hue='run'] .fog.h-run,
+:root[data-hue='football'] .fog.h-football,
+:root[data-hue='lift'] .fog.h-lift,
+:root[data-hue='body'] .fog.h-body {
+  opacity: 1;
+}
+/* above the tab bar the page fades into the dark, since the tabs sit on no bar */
+.foot {
+  position: fixed;
+  z-index: 28;
+  inset: auto 0 0;
+  height: calc(var(--tabbar-gap) + var(--nav-h) + 82px + var(--mini-h));
+  background: linear-gradient(180deg, rgb(var(--ink-0) / 0), rgb(var(--ink-0) / 0.9) 42%, rgb(var(--ink-0)) 66%);
+  pointer-events: none;
+  transition:
+    opacity 0.3s,
+    height 0.3s var(--ease);
+}
+/* over a minimised workout it's dark sooner, so the rows behind don't show through what's going */
+.foot.up {
+  background: linear-gradient(180deg, rgb(var(--ink-0) / 0), rgb(var(--ink-0) / 0.95) 26%, rgb(var(--ink-0)) 52%);
+}
+/* a pushed screen has no tabs to fade into, only a minimised workout */
+:root[data-deep] .foot:not(.up) {
+  opacity: 0;
+}
+/* a layer over the whole screen (a sheet, the logger) that keeps to what you can see: while the keyboard
+   is up it ends where the keyboard starts, and it follows the page if iOS slides it to show a field */
+.layer {
+  position: fixed;
+  inset: 0;
+}
+:root[data-kb] .layer {
+  top: var(--vv-top, 0px);
+  bottom: auto;
+  height: var(--vv-h, 100%);
+}
+/* while you type, the tab bar and the minimised workout get out of the way */
+:root[data-kb] .kb-hide {
+  visibility: hidden;
 }
 
-/* the player card's metals: gold as drawn, silver and bronze the same way in muted metals */
-.metal-gold {
-  --metal-hi: 236 220 170;
-  --metal-lo: 138 118 70;
-  --metal-line: 217 198 144;
-  --metal-ink: 234 220 174;
-  --metal-name: 241 230 194;
-  --metal-key: 168 153 108;
+/* a screen. A tab's rises into place; a pushed one slides in from the right, and the one you come back to from the left */
+.sc {
+  max-width: theme('maxWidth.app');
+  margin: 0 auto;
+  padding: var(--top) max(var(--gut), env(safe-area-inset-right, 0px)) calc(var(--tabbar-gap) + var(--nav-h) + var(--mini-h) + 42px) max(var(--gut), env(safe-area-inset-left, 0px));
 }
-.metal-silver {
-  --metal-hi: 226 229 232;
-  --metal-lo: 116 122 128;
-  --metal-line: 196 201 206;
-  --metal-ink: 221 224 227;
-  --metal-name: 238 240 241;
-  --metal-key: 150 156 162;
+.scr.push .sc {
+  padding-top: calc(var(--top) + 54px);
 }
-.metal-bronze {
-  --metal-hi: 228 190 158;
-  --metal-lo: 132 90 62;
-  --metal-line: 204 158 124;
-  --metal-ink: 226 194 166;
-  --metal-name: 240 220 202;
-  --metal-key: 166 130 102;
+/* (they fill backwards only: an animation that keeps hold of a transform would pin what's fixed inside it to the page) */
+main.in-push {
+  animation: push 0.3s var(--ease) backwards;
 }
-
-/* chart labels; Bricolage numbers take tabular-nums, Manrope has no tabular set */
-.font-mono {
-  font-variant-numeric: tabular-nums;
+main.in-pop {
+  animation: pop 0.3s var(--ease) backwards;
 }
-
-/* the "how did you play" slider: an 8 px track that's solid up to the thumb */
-input[type='range'].feel {
-  -webkit-appearance: none;
-  appearance: none;
-  height: 32px;
-  background: transparent;
-}
-input[type='range'].feel::-webkit-slider-runnable-track {
-  height: 8px;
-  border-radius: 4px;
-  background: linear-gradient(90deg, rgb(var(--fg)) var(--p, 50%), rgb(var(--fg) / 0.16) var(--p, 50%));
-}
-input[type='range'].feel::-moz-range-track {
-  height: 8px;
-  border-radius: 4px;
-  background: rgb(var(--fg) / 0.16);
-}
-input[type='range'].feel::-moz-range-progress {
-  height: 8px;
-  border-radius: 4px;
-  background: rgb(var(--fg));
-}
-input[type='range'].feel::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 26px;
-  height: 26px;
-  margin-top: -9px;
-  border-radius: 50%;
-  background: rgb(var(--fg));
-  box-shadow: 0 0 0 4px rgb(var(--ink-1));
-}
-input[type='range'].feel::-moz-range-thumb {
-  width: 26px;
-  height: 26px;
-  border: 0;
-  border-radius: 50%;
-  background: rgb(var(--fg));
-  box-shadow: 0 0 0 4px rgb(var(--ink-1));
-}
-
-@keyframes bump {
-  0% {
-    transform: scale(1);
-  }
-  40% {
-    transform: scale(1.18);
-  }
-  100% {
-    transform: scale(1);
-  }
-}
-@keyframes load {
+@keyframes push {
   from {
-    transform: translateX(-100%);
+    transform: translateX(100%);
   }
-  to {
-    transform: translateX(200%);
+}
+@keyframes pop {
+  from {
+    opacity: 0.35;
+    transform: translateX(-16%);
   }
+}
+/* what's on a screen that has just come up rises into place, one thing after the next */
+.enter .sc > * {
+  animation: rise 0.5s var(--ease) backwards;
+}
+.enter .sc > :nth-child(2) {
+  animation-delay: 0.04s;
+}
+.enter .sc > :nth-child(3) {
+  animation-delay: 0.08s;
+}
+.enter .sc > :nth-child(4) {
+  animation-delay: 0.12s;
+}
+.enter .sc > :nth-child(5) {
+  animation-delay: 0.16s;
+}
+.enter .sc > :nth-child(6) {
+  animation-delay: 0.2s;
+}
+.enter .sc > :nth-child(7) {
+  animation-delay: 0.24s;
+}
+.enter .sc > :nth-child(n + 8) {
+  animation-delay: 0.28s;
+}
+.enter .track i {
+  animation: grow 0.8s var(--ease) 0.25s backwards;
 }
 @keyframes rise {
   from {
     opacity: 0;
     transform: translateY(10px);
   }
-  to {
-    opacity: 1;
-    transform: none;
+}
+@keyframes grow {
+  from {
+    transform: scaleX(0);
   }
 }
+
+/* a tab's heading: a line in its colour over its name, and its glyphs to the right */
+.top {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 66px;
+}
+.sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 600;
+  color: var(--c2);
+}
+.title {
+  font-size: 34px;
+  line-height: 40px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.acts {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.top .acts .ib:last-child,
+.bar .acts .ib:last-child,
+.shd .ib {
+  margin-right: -10px;
+}
+/* a pushed screen's bar: Back and its glyphs, kept at the top, the page fading out under them. It's drawn outside the
+   screen that slides in, over the top edge's own fade */
+.bar {
+  position: fixed;
+  z-index: 41;
+  inset: 0 0 auto;
+  height: calc(var(--edge) + 62px);
+  background: linear-gradient(180deg, rgb(var(--ink-0) / 0.94) 52%, rgb(var(--ink-0) / 0));
+  pointer-events: none;
+  animation: fade 0.3s backwards;
+}
+:root[data-kb] .bar {
+  top: var(--vv-top, 0px);
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+/* a number that pops as it changes */
+@keyframes bump {
+  from {
+    transform: scale(1.18);
+  }
+}
+.bump {
+  display: inline-block;
+  animation: bump 0.28s var(--ease);
+}
+.bar > div {
+  max-width: theme('maxWidth.app');
+  margin: 0 auto;
+  padding: calc(var(--edge) - 2px) max(var(--gut), env(safe-area-inset-right, 0px)) 0 max(6px, env(safe-area-inset-left, 0px));
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+.bar > div > * {
+  pointer-events: auto;
+}
+.bar.clear {
+  background: none;
+}
+/* every run on one map: the whole screen, over the fog and under the bar and the top edge's fade */
+.mapl {
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  animation: fade 0.4s backwards;
+}
+.mapl canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: grab;
+}
+.mapl canvas:active {
+  cursor: grabbing;
+}
+/* its scale: a distance over a bar that long */
+.mapl .ruler {
+  position: absolute;
+  left: max(var(--gut), env(safe-area-inset-left, 0px));
+  bottom: calc(var(--safe-bottom) + 18px);
+  padding-bottom: 6px;
+  border-bottom: 1.2px solid rgb(216 246 255 / 0.8);
+  font-size: 13px;
+  line-height: 16px;
+  white-space: nowrap;
+  color: #b9e9f5;
+  pointer-events: none;
+}
+.mapl .ruler::before,
+.mapl .ruler::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  width: 1.2px;
+  height: 4px;
+  background: rgb(216 246 255 / 0.8);
+}
+.mapl .ruler::before {
+  left: 0;
+}
+.mapl .ruler::after {
+  right: 0;
+}
+/* OpenStreetMap's credit, which its licence asks for, while its lines are on the map */
+.mapl a {
+  position: absolute;
+  right: max(var(--gut), env(safe-area-inset-right, 0px));
+  bottom: calc(var(--safe-bottom) + 18px);
+  font-size: 13px;
+  line-height: 16px;
+  color: rgb(var(--fg-3));
+}
+/* a pushed screen's own heading: what it is in the tab's colour, its name, and its object turning beside it */
+.hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 76px;
+  margin-bottom: 10px;
+}
+.hd .obj {
+  position: relative;
+  flex: none;
+  margin: -14px -10px -14px 0;
+}
+
+/* ---- things you press: nothing sits in a box. What's picked is lit; the one thing a screen is for is its word,
+   lit and breathing, the way a menu shows the entry you're on; the rest are bare words and glyphs ---- */
+.ib {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: #fff;
+  transition:
+    transform 0.16s var(--ease),
+    color 0.16s;
+}
+.ib:active {
+  transform: scale(0.8);
+  color: var(--c2);
+}
+.ib.lit {
+  color: var(--c2);
+  filter: drop-shadow(0 0 7px rgba(var(--rgb), 0.95));
+}
+.go {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  min-height: 62px;
+  width: max-content;
+  max-width: 100%;
+  padding: 0 4px;
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: #fff;
+  white-space: nowrap;
+  text-shadow:
+    0 0 16px rgba(var(--rgb), 0.95),
+    0 0 3px rgba(var(--rgb), 0.7);
+  transition: transform 0.18s var(--ease);
+}
+.go::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -4px -38px;
+  background: radial-gradient(closest-side, rgba(var(--rgb), 0.36), rgba(var(--rgb), 0));
+  animation: breathe 2.4s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+.go::after {
+  content: '';
+  position: absolute;
+  left: -16px;
+  right: -16px;
+  bottom: 10px;
+  height: 2px;
+  border-radius: 1px;
+  background: linear-gradient(90deg, rgba(var(--rgb), 0), var(--c) 24%, #fff 50%, var(--c) 76%, rgba(var(--rgb), 0));
+  animation: streak 2.4s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+@keyframes breathe {
+  from {
+    opacity: 0.4;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes streak {
+  from {
+    transform: scaleX(0.5);
+    opacity: 0.55;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+.go:active {
+  transform: scale(0.94);
+}
+.go:disabled {
+  opacity: 0.4;
+}
+.go.sm {
+  min-height: 50px;
+  font-size: 18px;
+  line-height: 24px;
+}
+.go.sm::before {
+  inset: -2px -28px;
+}
+.go.sm::after {
+  bottom: 8px;
+  left: -10px;
+  right: -10px;
+}
+.go.ctr {
+  margin-left: auto;
+  margin-right: auto;
+}
+.cap .go::before {
+  inset: -2px -20px;
+}
+.startr {
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  align-items: center;
+  margin: 10px -10px 4px;
+}
+.press {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #fff;
+  white-space: nowrap;
+  transition:
+    color 0.16s,
+    transform 0.16s var(--ease);
+}
+.press svg {
+  color: var(--c2);
+  flex: none;
+}
+.press:active {
+  color: var(--c2);
+  transform: scale(0.95);
+}
+.press:disabled {
+  opacity: 0.4;
+}
+/* one that asks to be tapped again before it throws something away */
+.press.bad,
+.press.bad svg {
+  color: rgb(var(--bad));
+}
+/* one that's opened what's under it (+ Drop, asking which lift) */
+.press.on {
+  color: var(--c2);
+}
+/* its glyph goes round while what it started is under way (Sync now) */
+.press.spin svg {
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.pair {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+.quiet {
+  display: block;
+  margin: 10px auto 0;
+  min-height: 48px;
+  padding: 0 18px;
+  font-size: 16px;
+  font-weight: 600;
+  color: rgb(var(--fg-2));
+  text-align: center;
+}
+.pair .quiet {
+  margin: 0;
+  padding: 0 4px;
+}
+.quiet.bad {
+  color: rgb(var(--bad));
+}
+
+/* ---- the ring a tab opens on: a canvas behind, the turning object, a canvas in front, and what can be tapped ---- */
+.dial {
+  position: relative;
+  margin: 0 calc(var(--gut) * -1);
+  overflow: hidden;
+}
+.stage {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 390px;
+  height: 100%;
+  margin-left: -195px;
+}
+.stage > canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 390px;
+  height: 100%;
+  pointer-events: none;
+}
+/* the turning object: its first frame until it's drawn live, then one WebGL canvas that moves to whichever is on screen */
+.obj {
+  width: var(--s);
+  height: var(--s);
+  touch-action: pan-y;
+  cursor: grab;
+}
+.stage .obj {
+  position: absolute;
+  left: 50%;
+  margin: calc(var(--s) / -2) 0 0 calc(var(--s) / -2);
+}
+.obj::before {
+  content: '';
+  position: absolute;
+  inset: -12%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(var(--rgb), 0.34), rgba(var(--rgb), 0));
+  pointer-events: none;
+}
+.obj::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--img) no-repeat 0 0 / auto 100%;
+}
+.obj.live::after {
+  display: none;
+}
+.glc {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.hit {
+  position: absolute;
+  width: 46px;
+  height: 46px;
+  margin: -23px 0 0 -23px;
+  border-radius: 50%;
+}
+/* a ring that turns under a finger; a mouse dragging it round doesn't pick up the words under it */
+.dial.spin {
+  user-select: none;
+  -webkit-user-select: none;
+}
+.dial.spin .stage {
+  touch-action: pan-y;
+  cursor: grab;
+}
+.dial.spin .stage:active {
+  cursor: grabbing;
+}
+.dial.spin .hit {
+  touch-action: pan-y;
+  cursor: inherit;
+}
+.mid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  transform: translateY(-50%);
+  text-align: center;
+  pointer-events: none;
+}
+.mid b {
+  display: block;
+  font-size: 60px;
+  line-height: 58px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.mid > span,
+.mid > em {
+  display: block;
+  font-style: normal;
+  font-size: 15px;
+  line-height: 21px;
+  font-weight: 600;
+  color: rgb(var(--fg-2));
+}
+.under {
+  text-align: center;
+  font-size: 15px;
+  font-weight: 600;
+  color: rgb(var(--fg));
+  margin-top: -2px;
+}
+.under span {
+  color: rgb(var(--fg-3));
+  font-weight: 500;
+  margin-left: 10px;
+}
+.under.l {
+  text-align: left;
+  margin-top: 8px;
+  font-weight: 500;
+  color: rgb(var(--fg-2));
+}
+.under.l span {
+  float: right;
+  margin: 0;
+}
+.capt {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--c2);
+  margin: 22px 0 2px;
+}
+.none {
+  font-size: 17px;
+  color: rgb(var(--fg-3));
+  min-height: 62px;
+  display: flex;
+  align-items: center;
+}
+
+/* ---- a caption under a ring, and anywhere one big reading leads ---- */
+.cap {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 74px;
+  padding: 6px 0 8px;
+  gap: 12px;
+  position: relative;
+}
+.cap small {
+  display: block;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--c2);
+}
+.cap small.g,
+.g {
+  color: rgb(var(--fg-3));
+}
+.cap .l {
+  min-width: 0;
+}
+.cap .l b {
+  display: block;
+  font-size: 40px;
+  line-height: 46px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cap .l b i {
+  font-style: normal;
+  font-size: 17px;
+  font-weight: 600;
+  color: rgb(var(--fg-2));
+  margin-left: 6px;
+  letter-spacing: 0;
+}
+.cap .l b.xl {
+  font-size: 58px;
+  line-height: 60px;
+  letter-spacing: -0.03em;
+}
+.cap .l b.word {
+  font-size: 30px;
+  line-height: 38px;
+  white-space: normal;
+}
+.cap.sm {
+  min-height: 0;
+  padding-top: 0;
+}
+.cap.sm .l b {
+  font-size: 34px;
+  line-height: 40px;
+}
+.cap .r {
+  text-align: right;
+  font-size: 14px;
+  line-height: 21px;
+  color: rgb(var(--fg-2));
+  padding-bottom: 5px;
+  flex: none;
+}
+.cap .r.big {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 34px;
+  line-height: 40px;
+  font-weight: 600;
+  color: #fff;
+  letter-spacing: -0.02em;
+  padding-bottom: 3px;
+}
+.cap .r.big svg {
+  color: rgb(var(--fg-3));
+}
+.cap .r b.n {
+  display: block;
+  font-size: 26px;
+  line-height: 30px;
+  font-weight: 600;
+  color: #fff;
+}
+.gold {
+  color: rgb(var(--gold));
+}
+b.xl.gold {
+  text-shadow: 0 0 30px rgba(255, 224, 102, 0.45);
+}
+/* these say what a reading is, so they win over the colour of whatever line they're on */
+.new,
+.cap small.new,
+.under.new,
+.nums span .new {
+  color: rgb(var(--new));
+}
+.good,
+.cap small.good,
+.under.good,
+.nums span .good {
+  color: rgb(var(--good));
+}
+.bad,
+.cap small.bad,
+.under.bad,
+.nums span .bad {
+  color: rgb(var(--bad));
+}
+.soft {
+  color: rgb(var(--fg-2));
+  font-weight: 500;
+}
+
+/* ---- a section, its rows, and what a row can hold ---- */
+.sec {
+  margin-top: 34px;
+}
+.sec > h2 {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--c2);
+  margin-bottom: 8px;
+}
+.sec > h2 span,
+.sec > h2 button {
+  color: rgb(var(--fg-3));
+  font-weight: 500;
+  text-align: right;
+}
+.rows {
+  display: flex;
+  flex-direction: column;
+}
+/* rows with nothing in them take no room */
+.rows:empty {
+  margin: 0;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 64px;
+  padding: 9px 0;
+  width: 100%;
+  position: relative;
+  color: rgb(var(--fg));
+}
+/* (a list you put in order has rows under it, to add to it: the first of those keeps its hairline) */
+.row + .row::before,
+.swipe + .row::before,
+.acc + .acc::before,
+.row + .acc::before,
+.rows.lined > .row:first-child::before,
+.wrow::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgb(var(--line) / 0.15) 14%, rgb(var(--line) / 0.15) 86%, transparent);
+}
+/* a row with no object lines up with the ones that have one */
+.row.nolead {
+  padding-left: 62px;
+}
+.rows.tight .row {
+  min-height: 52px;
+  padding: 6px 0;
+}
+.row .m {
+  flex: 1;
+  min-width: 0;
+}
+.row .m b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 17px;
+  line-height: 23px;
+  font-weight: 600;
+}
+.row .m b > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row .m > span {
+  display: block;
+  font-size: 14px;
+  line-height: 20px;
+  color: rgb(var(--fg-3));
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row .v {
+  text-align: right;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.row .v b {
+  display: block;
+  font-size: 17px;
+  line-height: 23px;
+  font-weight: 600;
+}
+.row .v b i,
+.nums b i {
+  font-style: normal;
+  font-size: 13.5px;
+  /* its own short line, or a number with a unit stands taller than one without and their labels step */
+  line-height: 1;
+  font-weight: 600;
+  color: rgb(var(--fg-3));
+  margin-left: 3px;
+  letter-spacing: 0;
+}
+.row .v > span {
+  display: block;
+  font-size: 14px;
+  line-height: 20px;
+  color: rgb(var(--fg-3));
+}
+.row > svg {
+  color: rgb(var(--fg-3));
+  flex: none;
+  margin-left: -6px;
+}
+/* a row that's swiped away (components/ui/Swipe.tsx): it's cut off at the screen's edges, not the gutter's */
+.swipe {
+  margin: 0 calc(var(--gut) * -1);
+  padding: 0 var(--gut);
+}
+.rows > * + .swipe::before {
+  content: '';
+  position: absolute;
+  left: var(--gut);
+  right: var(--gut);
+  top: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgb(var(--line) / 0.15) 14%, rgb(var(--line) / 0.15) 86%, transparent);
+}
+/* a row you can press lights across its width while it's held */
+a.row::after,
+button.row::after,
+a.cap::after,
+button.cap::after {
+  content: '';
+  position: absolute;
+  inset: 0 calc(var(--gut) * -1);
+  background: linear-gradient(90deg, rgba(var(--rgb), 0), rgba(var(--rgb), 0.15) 30%, rgba(var(--rgb), 0.15) 70%, rgba(var(--rgb), 0));
+  opacity: 0;
+  transition: opacity 0.45s;
+  pointer-events: none;
+}
+a.row:active::after,
+button.row:active::after,
+a.cap:active::after,
+button.cap:active::after {
+  opacity: 1;
+  transition: none;
+}
+.row.bigp .m b {
+  font-weight: 800;
+}
+/* a rating beside a name */
+.rt {
+  font-size: 14px;
+  font-weight: 700;
+  color: rgb(var(--gold));
+  margin-left: 2px;
+}
+.dotc {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: 1px;
+}
+.dotc.big {
+  width: 11px;
+  height: 11px;
+  margin: 0;
+  box-shadow: 0 0 10px currentColor;
+}
+/* where something came in an order: its number, quiet */
+.pos {
+  width: 14px;
+  font-size: 14px;
+  font-style: normal;
+  font-weight: 600;
+  color: rgb(var(--fg-3));
+  flex: none;
+}
+/* a result: a letter in its colour */
+.res {
+  display: inline-grid;
+  place-items: center;
+  font-weight: 700;
+}
+.res.W {
+  color: rgb(var(--good));
+}
+.res.D {
+  color: #c9cff2;
+}
+.res.L {
+  color: rgb(var(--bad));
+}
+.row > .res {
+  width: 22px;
+  font-size: 17px;
+}
+/* the ring or cross beside what went well or badly */
+.mk {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  flex: none;
+}
+.mko {
+  color: rgb(var(--good));
+}
+.mkx {
+  color: rgb(var(--bad));
+}
+.tabi {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 40px;
+  color: var(--c);
+  flex: none;
+}
+/* the + of a row that adds: in the column of the handles on a list you put in order, so what it adds sits under their
+   names, and at the same place where it's on its own */
+.plusc {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 32px;
+  margin: 0 -3px 0 -5px;
+  color: var(--c2);
+  flex: none;
+}
+/* a session's object, turning slowly: a strip of frames stepped through (components/light/Sprite.tsx) */
+.ico {
+  width: var(--s);
+  height: var(--s);
+  flex: none;
+  background: var(--img) no-repeat 0 0 / calc(var(--n) * 100%) 100%;
+  animation: turn var(--d, 4.4s) steps(var(--n), jump-none) infinite;
+  margin: -4px 0 -4px -4px;
+}
+.ico.bob {
+  background-size: 100% 100%;
+  animation: bob 2.6s ease-in-out infinite alternate;
+}
+@keyframes turn {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 100% 0;
+  }
+}
+@keyframes bob {
+  from {
+    transform: translateY(-2px);
+  }
+  to {
+    transform: translateY(3px);
+  }
+}
+
+/* numbers side by side, each over what it is */
+.nums {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 20px 10px;
+}
+.nums.c2 {
+  grid-template-columns: repeat(2, 1fr);
+}
+.nums.c4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+.nums.c5 {
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px 4px;
+  margin-top: 14px;
+}
+.nums > * {
+  min-width: 0;
+}
+.nums b {
+  display: block;
+  font-size: 27px;
+  line-height: 32px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.nums span {
+  display: block;
+  font-size: 13.5px;
+  line-height: 18px;
+  color: rgb(var(--fg-3));
+}
+.nums.sm b {
+  font-size: 21px;
+  line-height: 27px;
+}
+.nums.sm {
+  margin-top: 14px;
+}
+.nums.c5 b {
+  font-size: 18px;
+  line-height: 24px;
+}
+.nums.c5 span {
+  font-size: 13px;
+  white-space: nowrap;
+}
+.nums.c5 .dotc {
+  margin-right: 4px;
+}
+/* a word beside something: new in yellow, quiet in grey, the tab's colour, bad */
+.tag {
+  font-size: 13.5px;
+  line-height: 1.2;
+  font-weight: 700;
+  color: rgb(var(--new));
+  white-space: nowrap;
+  flex: none;
+}
+.tag.q {
+  color: rgb(var(--fg-3));
+  font-weight: 600;
+}
+.tag.c {
+  color: var(--c2);
+}
+.tag.b {
+  color: rgb(var(--bad));
+}
+.sub .tag::before {
+  content: '·';
+  margin-right: 8px;
+}
+.gap {
+  margin-top: 20px;
+}
+.gap2 {
+  margin-top: 28px;
+}
+
+/* ---- picking and typing ---- */
+/* a pick of a few: bare words, and a light under the one that's picked, which slides to the next */
+.seg {
+  display: flex;
+  position: relative;
+  height: 50px;
+}
+.seg button {
+  flex: 1;
+  font-size: 16px;
+  font-weight: 600;
+  color: rgb(var(--fg-3));
+  text-align: center;
+  white-space: nowrap;
+  transition:
+    color 0.22s,
+    transform 0.16s var(--ease);
+}
+.seg button.on {
+  color: #fff;
+}
+.seg button:active {
+  transform: scale(0.94);
+}
+.seg::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 7px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgb(var(--line) / 0.15) 12%, rgb(var(--line) / 0.15) 88%, transparent);
+  pointer-events: none;
+}
+.lt,
+.mpick button::after {
+  position: absolute;
+  width: 22px;
+  height: 3px;
+  border-radius: 2px;
+  background: #fff;
+  box-shadow:
+    0 0 8px 1px rgba(var(--rgb), 1),
+    0 0 20px 3px rgba(var(--rgb), 0.7);
+  pointer-events: none;
+  opacity: 0;
+}
+.lt {
+  left: 0;
+  top: 0;
+  margin: -2px 0 0 -11px;
+}
+.lt.set {
+  opacity: 1;
+  transition: transform 0.38s var(--ease);
+}
+/* a pick or a chart wider than the screen slides: it fades out in the gutters, where the screen's edge would cut it */
+.seg.pick,
+.ch.long {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 var(--gut), #000 calc(100% - var(--gut)), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 var(--gut), #000 calc(100% - var(--gut)), transparent);
+}
+.seg.pick,
+.ch .over {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.seg.pick::-webkit-scrollbar,
+.ch .over::-webkit-scrollbar {
+  display: none;
+}
+.seg.pick {
+  height: auto;
+  gap: 0 24px;
+  margin: 0 calc(var(--gut) * -1);
+  padding: 0 var(--gut);
+}
+.seg.pick::after {
+  display: none;
+}
+.seg.pick button {
+  flex: none;
+  height: 50px;
+  padding: 0 1px;
+}
+.seg.pick .ib {
+  width: 44px;
+  height: 50px;
+  color: var(--c2);
+  margin-left: -8px;
+}
+.seg.pick.wrap {
+  flex-wrap: wrap;
+  overflow: visible;
+  margin: 0;
+  padding: 0;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+.seg.pick.wrap button {
+  height: 46px;
+}
+.seg.pick.big {
+  gap: 0 26px;
+}
+.seg.pick.big button {
+  height: 56px;
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+/* a pick of several (what a lift also works): each one picked has a light of its own under it */
+.mpick button {
+  position: relative;
+}
+.mpick button::after {
+  content: '';
+  left: 50%;
+  bottom: 6px;
+  margin-left: -11px;
+  transform: scaleX(0.2);
+  transition:
+    opacity 0.2s,
+    transform 0.28s var(--ease);
+}
+.mpick button.on::after {
+  opacity: 1;
+  transform: none;
+}
+/* a switch: a light on a short line, lit at the far end when it's on */
+.sw {
+  width: 56px;
+  height: 44px;
+  position: relative;
+  flex: none;
+  margin-right: -8px;
+}
+.sw::before {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 21px;
+  height: 2px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.2);
+  transition: background 0.25s;
+}
+.sw::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  top: 15px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #6c7192;
+  transition:
+    transform 0.3s var(--ease),
+    background 0.25s,
+    box-shadow 0.25s;
+}
+.sw[aria-checked='true']::before {
+  background: rgba(var(--rgb), 0.6);
+}
+.sw[aria-checked='true']::after {
+  transform: translateX(26px);
+  background: #fff;
+  box-shadow:
+    0 0 0 5px rgba(var(--rgb), 0.22),
+    0 0 16px 2px rgba(var(--rgb), 1);
+}
+/* − a number + */
+.step {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+.step button,
+.x,
+.mv {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: rgb(var(--fg-2));
+  transition:
+    transform 0.14s var(--ease),
+    color 0.14s;
+}
+.step button:active,
+.x:active,
+.mv:active {
+  transform: scale(0.78);
+  color: #fff;
+}
+.step button:disabled {
+  opacity: 0.3;
+}
+.step b {
+  min-width: 40px;
+  text-align: center;
+  font-size: 22px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.step b i {
+  font-style: normal;
+  font-size: 14px;
+  color: rgb(var(--fg-3));
+  margin-left: 3px;
+}
+.step.xl {
+  justify-content: center;
+  gap: 10px;
+}
+.step.xl b {
+  font-size: 64px;
+  line-height: 68px;
+  letter-spacing: -0.03em;
+}
+.step.xl b i {
+  font-size: 18px;
+  letter-spacing: 0;
+}
+.step.xl button {
+  width: 56px;
+  height: 56px;
+  color: #fff;
+}
+.row .step,
+.ge .step {
+  margin-right: -10px;
+}
+.two .step {
+  margin-left: -12px;
+}
+.x,
+.mv {
+  color: rgb(var(--fg-3));
+}
+.x {
+  margin-right: -12px;
+}
+/* what you type sits on a line, lit while you type */
+.fld {
+  height: 46px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  background: none;
+  font-size: 18px;
+  font-weight: 600;
+  color: #fff;
+  box-shadow: inset 0 -1px 0 rgb(var(--line) / 0.32);
+  transition:
+    box-shadow 0.2s,
+    color 0.2s;
+}
+.fld:focus {
+  box-shadow: inset 0 -2px 0 var(--c);
+}
+/* what's typed can't be read as what the field is for (a goal time) */
+.fld[aria-invalid='true'] {
+  color: rgb(var(--bad));
+}
+.fld::placeholder {
+  color: rgb(var(--fg-3));
+  font-weight: 500;
+}
+.fld.n {
+  width: 64px;
+  text-align: center;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.fld.t {
+  height: 44px;
+  font-size: 34px;
+  line-height: 40px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  box-shadow: none;
+}
+.fld.t:focus {
+  box-shadow: inset 0 -2px 0 var(--c);
+}
+textarea.fld {
+  height: auto;
+  min-height: 46px;
+  padding: 10px 0;
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 24px;
+  resize: none;
+}
+/* a page's name, typed over where it's shown: as tall as its lines, and as wide as the heading has room for */
+textarea.fld.t {
+  display: block;
+  min-height: 44px;
+  padding: 2px 0;
+  overflow: hidden;
+  caret-color: var(--c);
+}
+.hd > div:has(.fld.t) {
+  flex: 1;
+}
+/* a lift's notes, under its name: a quiet line of your own */
+.fld.note {
+  height: 34px;
+  font-size: 15.5px;
+  font-weight: 500;
+  color: rgb(var(--fg-2));
+  box-shadow: none;
+}
+.fld.note:focus {
+  box-shadow: inset 0 -1px 0 var(--c);
+}
+.lab {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--c2);
+  margin: 24px 0 2px;
+}
+/* how it felt: the word for it at the far end of its label */
+.lab.felt {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.lab.felt b {
+  font-size: 17px;
+  font-weight: 600;
+  color: #fff;
+}
+/* the score: a side's name on its line and what it scored at the end of it, then your goals and assists the same way */
+.side {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 50px;
+}
+.side .fld {
+  flex: 1;
+  min-width: 0;
+}
+.side .lab {
+  flex: 1;
+  margin: 0;
+}
+.side .step {
+  margin-right: -10px;
+}
+.two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 16px;
+}
+/* a round light to tick: lit when it's on */
+.ck {
+  width: 44px;
+  height: 44px;
+  margin: 0 0 0 -15px;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.ck::after {
+  content: '';
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px rgb(var(--fg-3));
+  transition:
+    background 0.2s,
+    box-shadow 0.2s;
+}
+.ck.on::after {
+  background: #fff;
+  box-shadow:
+    0 0 0 5px rgba(var(--rgb), 0.22),
+    0 0 14px 2px rgba(var(--rgb), 1);
+}
+/* how it felt, 1 to 10: a light on a line, lit as far as it's been dragged */
+input[type='range'].feel {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 44px;
+  background: transparent;
+}
+input[type='range'].feel::-webkit-slider-runnable-track {
+  height: 2px;
+  border-radius: 1px;
+  background: linear-gradient(90deg, rgba(var(--rgb), 0.9) var(--p, 50%), rgba(255, 255, 255, 0.2) var(--p, 50%));
+}
+input[type='range'].feel::-moz-range-track {
+  height: 2px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.2);
+}
+input[type='range'].feel::-moz-range-progress {
+  height: 2px;
+  border-radius: 1px;
+  background: rgba(var(--rgb), 0.9);
+}
+input[type='range'].feel::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -7px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow:
+    0 0 0 6px rgba(var(--rgb), 0.22),
+    0 0 16px 2px rgba(var(--rgb), 1);
+}
+input[type='range'].feel::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow:
+    0 0 0 6px rgba(var(--rgb), 0.22),
+    0 0 16px 2px rgba(var(--rgb), 1);
+}
+
+/* ---- charts and what sits round them ---- */
+.ch {
+  width: 100%;
+  display: block;
+}
+/* one that can be longer than the screen runs from edge to edge of it, and what slides under the thumb lies over it */
+.ch.wide {
+  position: relative;
+  width: auto;
+  margin: 0 calc(var(--gut) * -1);
+}
+.ch .over {
+  position: absolute;
+  inset: 0;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+}
+.ch .over i {
+  display: block;
+  height: 100%;
+}
+/* a chart made of lines draws in from the left the first time it's on screen */
+/* what's clipped is inside what's watched: something clipped away is never counted as on screen */
+.drawin > * {
+  clip-path: inset(-30px 100% -30px -30px);
+}
+.drawin.seen > * {
+  clip-path: inset(-30px -30px -30px -30px);
+  transition: clip-path 0.72s var(--ease);
+}
+.ch text {
+  font-size: 13px;
+  font-weight: 600;
+  fill: rgb(var(--fg-3));
+  font-variant-numeric: tabular-nums;
+}
+.tapc {
+  display: block;
+  width: 100%;
+  border-radius: 14px;
+}
+.leg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin-top: 10px;
+  font-size: 14px;
+  color: rgb(var(--fg-2));
+}
+.vs {
+  font-size: 17px;
+  font-weight: 600;
+  color: rgb(var(--fg-2));
+  margin-top: -6px;
+}
+.vs span {
+  color: rgb(var(--fg-3));
+  font-weight: 500;
+  margin: 0 6px;
+}
+/* one line of light cut into its parts */
+.tube {
+  display: flex;
+  gap: 4px;
+  height: 8px;
+  margin: 9px 0;
+}
+.tube i {
+  min-width: 8px;
+  border-radius: 4px;
+}
+/* lines that add up: what each is, and what it came to */
+.lines {
+  margin-top: 6px;
+}
+.ln {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 16px;
+  position: relative;
+}
+.ln span {
+  flex: 1;
+  min-width: 0;
+  color: rgb(var(--fg-2));
+}
+.ln b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.ln + .ln::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgb(var(--line) / 0.15) 14%, rgb(var(--line) / 0.15) 86%, transparent);
+}
+/* two halves side by side: each number, what it is between them, and a bar under each, the bigger lit */
+.hv {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: baseline;
+  gap: 0 8px;
+  padding: 9px 0 15px;
+  position: relative;
+}
+.hv b {
+  font-size: 21px;
+  line-height: 26px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.hv b:last-of-type {
+  text-align: right;
+}
+.hv span {
+  font-size: 14px;
+  color: rgb(var(--fg-3));
+}
+.hv i {
+  position: absolute;
+  left: 0;
+  bottom: 5px;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(var(--rgb), 0.3);
+}
+.hv i.r {
+  left: auto;
+  right: 0;
+}
+.hv i.on {
+  background: var(--c);
+  box-shadow: 0 0 10px rgba(var(--rgb), 0.7);
+}
+/* play, how far in, and a track to drag */
+.play {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 12px;
+}
+.play b {
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  min-width: 52px;
+}
+.scrub {
+  flex: 1;
+  height: 44px;
+  position: relative;
+  touch-action: none;
+  cursor: pointer;
+}
+.scrub:not(.bare)::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 19px;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.12);
+}
+.scrub > i {
+  position: absolute;
+  left: 0;
+  top: 19px;
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, rgba(var(--rgb), 0.5), #d8fbff);
+  box-shadow: 0 0 12px rgba(var(--rgb), 0.8);
+  pointer-events: none;
+}
+/* how far along: a line that fills */
+.track {
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+.track i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--c);
+  transform-origin: 0 50%;
+}
+.track.done i {
+  background: rgb(var(--new));
+}
+/* sets as small cubes of glass */
+.cubes {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  flex: none;
+}
+.cube {
+  display: block;
+}
+/* its top, its left and its right, then its edges: glass until the set is done, lit once it is, yellow for a best */
+.cube .ct {
+  fill: rgb(214 204 255 / 0.2);
+}
+.cube .cl {
+  fill: rgb(214 204 255 / 0.1);
+}
+.cube .cr {
+  fill: rgb(214 204 255 / 0.05);
+}
+.cube .ce {
+  fill: none;
+  stroke: rgb(206 194 250 / 0.6);
+  stroke-width: 0.8;
+}
+.cube.done .ct {
+  fill: #ece6ff;
+}
+.cube.done .cl {
+  fill: #a895f5;
+}
+.cube.done .cr {
+  fill: #6f5cd0;
+}
+.cube.best .ct {
+  fill: #fff6c9;
+}
+.cube.best .cl {
+  fill: rgb(var(--new));
+}
+.cube.best .cr {
+  fill: #c7a52a;
+}
+.cube.dim .ct {
+  fill: rgb(255 255 255 / 0.1);
+}
+.cube.dim .cl {
+  fill: rgb(255 255 255 / 0.05);
+}
+.cube.dim .cr {
+  fill: rgb(255 255 255 / 0.02);
+}
+.cube.dim .ce {
+  stroke: rgb(255 255 255 / 0.28);
+}
+
+/* ---- the match report ---- */
+/* the two halves' names are equals: the second isn't a quieter note on the first */
+.sec.halves > h2 span {
+  color: var(--c2);
+  font-weight: 600;
+}
+/* turn the pitch round: a glyph beside the way you were attacking, with room for a thumb */
+.turn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: -12px 0;
+  padding: 12px 0;
+}
+/* goals, assists and how it felt: the word gets the room of two numbers, and is set a little smaller than they are */
+.nums.felt {
+  grid-template-columns: 1fr 1fr 2fr;
+}
+.nums b.word {
+  font-size: 21px;
+  letter-spacing: -0.01em;
+}
+/* what you wrote isn't cut short */
+.words .row .m b > span {
+  white-space: normal;
+}
+.note {
+  margin-top: 10px;
+  font-size: 16px;
+  line-height: 23px;
+  color: rgb(var(--fg-2));
+}
+
+/* ---- lifting ---- */
+.lrow.on .m b {
+  color: #fff;
+}
+.lrow .v {
+  min-width: 92px;
+}
+.lrow .cubes {
+  opacity: 0.9;
+}
+.wk {
+  margin-top: 4px;
+}
+.wrow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 70px;
+  position: relative;
+}
+.wrow .m {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 0;
+}
+.wrow .m b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 23px;
+}
+.wrow .m span {
+  display: block;
+  font-size: 14px;
+  color: rgb(var(--fg-3));
+}
+.wrow .mv {
+  margin-left: -12px;
+  touch-action: none;
+}
+.mv.grip {
+  cursor: grab;
+}
+/* a row held by its handle rides over the others, on a dark that fades out at its ends */
+.srt {
+  position: relative;
+}
+.srt.held {
+  z-index: 2;
+  background: linear-gradient(90deg, transparent, rgb(var(--ink-0) / 0.92) 8%, rgb(var(--ink-0) / 0.92) 92%, transparent);
+}
+/* A1, A2: lifts done in turns */
+.st {
+  display: inline-block;
+  font-style: normal;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--c2);
+  letter-spacing: 0.02em;
+}
+/* a lift's sets as steps: a column of glass each, as tall as its weight, over its numbers */
+.steps {
+  align-items: end;
+}
+.steps .cube {
+  margin-bottom: 8px;
+}
+/* a lift's trail beside its row */
+.rise {
+  display: block;
+  width: 76px;
+  flex: none;
+}
+/* a lift's sessions: the day, and its sets on as many lines as they take */
+.lsess .row .m {
+  flex: none;
+}
+.lsess .row .v {
+  flex: 1;
+  min-width: 0;
+}
+/* what a session did, lift by lift: the sets under each name run on to a second line before they're cut */
+.did .row .m > span {
+  white-space: normal;
+}
+/* the link between two lifts: it splits the hairline it sits on */
+.sup {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  margin: -16px auto;
+  padding: 0 12px;
+  position: relative;
+  z-index: 1;
+  width: max-content;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: rgb(var(--fg-3));
+  transition:
+    color 0.2s,
+    transform 0.16s var(--ease);
+}
+.sup.on {
+  color: var(--c2);
+}
+.sup:active {
+  transform: scale(0.92);
+}
+.sup + .wrow::before,
+.sup + .ex::before {
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgb(var(--line) / 0.15) 14%,
+    rgb(var(--line) / 0.15) 43%,
+    transparent 43.5%,
+    transparent 56.5%,
+    rgb(var(--line) / 0.15) 57%,
+    rgb(var(--line) / 0.15) 86%,
+    transparent
+  );
+}
+.sup.on + .wrow::before,
+.sup.on + .ex::before {
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgb(var(--line) / 0.15) 14%,
+    rgb(var(--line) / 0.15) 30%,
+    transparent 30.5%,
+    transparent 69.5%,
+    rgb(var(--line) / 0.15) 70%,
+    rgb(var(--line) / 0.15) 86%,
+    transparent
+  );
+}
+/* a programme's weeks, a column of cubes each */
+.weeks {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+}
+.weeks > span {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+.weeks i {
+  font-style: normal;
+  font-size: 13px;
+  color: rgb(var(--fg-3));
+  font-weight: 600;
+  margin-top: 4px;
+}
+.weeks .now i {
+  color: #fff;
+}
+/* a long programme's: small cubes, and a week's number takes no room so the columns stay even */
+.weeks.many > span {
+  gap: 2px;
+}
+.weeks.many i {
+  display: flex;
+  justify-content: center;
+  width: 0;
+  white-space: nowrap;
+}
+/* (the first and the last keep theirs inside the gutters) */
+.weeks.many > span:first-child i {
+  align-self: flex-start;
+  justify-content: flex-start;
+}
+.weeks.many > span:last-child i {
+  align-self: flex-end;
+  justify-content: flex-end;
+}
+.goal {
+  padding: 10px 0 14px;
+}
+.gt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 9px;
+}
+.gt a,
+.gt button {
+  font-size: 17px;
+  font-weight: 600;
+  min-height: 32px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gt b {
+  margin-left: auto;
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.ge span {
+  flex: 1;
+  font-size: 14px;
+  color: rgb(var(--fg-3));
+}
+/* what a week works: the body from the front and from behind, and each muscle's sets beside them */
+.musf {
+  display: grid;
+  grid-template-columns: 94px 94px 1fr;
+  align-items: center;
+  gap: 2px;
+}
+.musf > svg {
+  width: 100%;
+  height: auto;
+}
+.musf > div {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 10px;
+  padding-left: 14px;
+  font-size: 15px;
+  line-height: 21px;
+}
+.musf span {
+  color: rgb(var(--fg-2));
+}
+.musf b {
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+/* a row that opens */
+.acc {
+  position: relative;
+}
+.acc ul {
+  padding: 0 0 16px;
+  animation: rise 0.26s var(--ease) both;
+}
+.acc li {
+  font-size: 15.5px;
+  line-height: 22px;
+  color: rgb(var(--fg-2));
+  padding: 5px 0;
+}
+.acc .row > svg {
+  transition: transform 0.2s var(--ease);
+}
+.acc.on .row > svg {
+  transform: rotate(180deg);
+}
+.acc > .lab:first-of-type {
+  margin-top: 4px;
+}
+.acc > .seg:last-child {
+  margin-bottom: 14px;
+}
+
+/* Settings: the steps to connect, and the app's name at the foot */
+.how {
+  counter-reset: how;
+  margin: 6px 0 0;
+}
+.how li {
+  position: relative;
+  padding: 6px 0 6px 26px;
+  font-size: 15.5px;
+  line-height: 22px;
+  color: rgb(var(--fg-2));
+  counter-increment: how;
+}
+.how li::before {
+  content: counter(how);
+  position: absolute;
+  left: 0;
+  font-weight: 600;
+  color: rgb(var(--fg-3));
+  font-variant-numeric: tabular-nums;
+}
+.how a {
+  color: #fff;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.how a svg {
+  display: inline;
+  vertical-align: -2px;
+  color: var(--c2);
+}
+.how code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  color: #fff;
+  overflow-wrap: anywhere;
+}
+.appname {
+  margin-top: 56px;
+  text-align: center;
+  font-size: 20px;
+  line-height: 1;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: rgb(var(--fg-3));
+}
+
+/* ---- sheets, on the violet cloud ---- */
+.veil {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 6, 0.66);
+}
+.sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-width: theme('maxWidth.app');
+  margin: 0 auto;
+  /* its top is a set way down from the top of its layer, clear of the frost under the status bar, and never a share
+     of the layer's height: the layer shortens while you type, and a sheet that moved with it would slide its list
+     out from under your thumb as the keyboard comes and goes */
+  max-height: min(calc(100% - var(--edge) - 8px), 860px);
+  border-radius: 26px 26px 0 0;
+  background: rgb(var(--ink-1)) var(--cloud) center top / 100% 100% no-repeat;
+  box-shadow: 0 -20px 60px rgba(0, 0, 0, 0.6);
+  display: flex;
+  flex-direction: column;
+}
+.sheet.full {
+  height: min(calc(100% - var(--edge) - 8px), 860px);
+}
+.grab {
+  height: 22px;
+  flex: none;
+  position: relative;
+  touch-action: none;
+  cursor: grab;
+}
+.grab::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 10px;
+  width: 44px;
+  height: 5px;
+  margin-left: -22px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.32);
+}
+.sb {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px max(var(--gut), env(safe-area-inset-right, 0px)) calc(var(--sheet-foot) + 14px) max(var(--gut), env(safe-area-inset-left, 0px));
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+}
+.sb::-webkit-scrollbar {
+  display: none;
+}
+/* what scrolls up in a sheet or the logger fades out under its head, where it would be cut off */
+.sb,
+.lgs {
+  -webkit-mask-image: linear-gradient(180deg, transparent, #000 16px);
+  mask-image: linear-gradient(180deg, transparent, #000 16px);
+}
+.shd {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 60px;
+  touch-action: none;
+}
+.shd h2 {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+/* what went well and badly: a column each, a point a line */
+.pts {
+  margin-top: 26px;
+}
+.pts .lab {
+  margin: 0 0 2px;
+}
+.pt,
+.ptn,
+.sg {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  position: relative;
+}
+.pt {
+  min-height: 50px;
+}
+.pt + .pt::before {
+  content: '';
+  position: absolute;
+  left: 34px;
+  right: 0;
+  top: 0;
+  height: 1px;
+  background: linear-gradient(90deg, rgb(var(--line) / 0.15) 80%, transparent);
+}
+.pt > button:not(.x) {
+  flex: 1;
+  min-width: 0;
+  font-size: 17px;
+  line-height: 23px;
+  font-weight: 500;
+  padding: 8px 0;
+  color: rgb(var(--fg));
+}
+.pt.big > button:not(.x) {
+  font-weight: 800;
+  color: #fff;
+}
+.pg {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  flex: none;
+  color: var(--c2);
+}
+.ptn .fld {
+  flex: 1;
+}
+.sg {
+  min-height: 42px;
+  font-size: 15.5px;
+  line-height: 21px;
+  font-weight: 500;
+  color: rgb(var(--fg-2));
+  text-align: left;
+  transition: color 0.16s;
+}
+.sg .pg {
+  color: rgb(var(--fg-3));
+}
+.sg span {
+  flex: 1;
+  min-width: 0;
+}
+.sg:active {
+  color: #fff;
+}
+.wg {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 0 26px;
+}
+
+/* ---- the workout logger: over everything, or a line above the tabs ---- */
+.logger {
+  background: rgb(var(--ink-0)) var(--fog-lift) center / 100% 100% no-repeat;
+  display: flex;
+  flex-direction: column;
+}
+/* (its top line starts 28 px under the status bar, which on a phone is where the frost ends (--edge), and stays there
+   while you type: the layer follows what you can see, and the status bar is still over the top of that) */
+.lgt {
+  flex: none;
+  padding: calc(var(--safe-top) + 28px) max(var(--gut), env(safe-area-inset-right, 0px)) 0 max(10px, env(safe-area-inset-left, 0px));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lgt > div {
+  flex: 1;
+  min-width: 0;
+}
+.lgt b {
+  display: block;
+  font-size: 22px;
+  line-height: 27px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lgt span {
+  font-size: 14px;
+  color: var(--c2);
+  font-weight: 600;
+}
+.lgc {
+  flex: none;
+  padding: 10px var(--gut) 0;
+  display: flex;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.lgc span {
+  display: flex;
+  gap: 2px;
+}
+.lgs {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  padding: 14px max(var(--gut), env(safe-area-inset-right, 0px)) calc(var(--sheet-foot) + 40px) max(var(--gut), env(safe-area-inset-left, 0px));
+}
+.lgs::-webkit-scrollbar {
+  display: none;
+}
+.ex {
+  padding: 16px 0 20px;
+  position: relative;
+}
+.ex::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgb(var(--line) / 0.15) 14%, rgb(var(--line) / 0.15) 86%, transparent);
+}
+.ex header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.ex header span {
+  display: block;
+  font-size: 14px;
+  color: var(--c2);
+  font-weight: 600;
+}
+.exn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 700;
+  color: #fff;
+  min-height: 32px;
+  text-align: left;
+}
+/* a set: its number, last time, the weight, the reps, the tick */
+.sr {
+  display: grid;
+  grid-template-columns: 34px 1fr 64px 64px 48px;
+  align-items: center;
+  gap: 8px;
+  min-height: 58px;
+}
+.sr.hdr {
+  min-height: 26px;
+  font-size: 13px;
+  color: rgb(var(--fg-3));
+  font-weight: 600;
+}
+.sr.hdr span:nth-child(n + 3) {
+  text-align: center;
+}
+.sn {
+  width: 34px;
+  height: 44px;
+  font-size: 17px;
+  font-weight: 700;
+  color: rgb(var(--fg-2));
+  text-align: left;
+}
+/* a warm-up or a drop set says so in the tab's colour: yellow is kept for a best */
+.sn.w {
+  color: var(--c2);
+}
+.sn.k,
+.st.k {
+  color: rgb(var(--new));
+}
+/* a set that's done has its number bright */
+.sr.done .sn:not(.k):not(.w),
+.rd > .sn.on {
+  color: #fff;
+}
+.rd > .sn {
+  line-height: 44px;
+}
+.last {
+  font-size: 15px;
+  color: rgb(var(--fg-3));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sr.done .fld,
+.rl .done .fld {
+  color: var(--c2);
+  box-shadow: none;
+}
+.sr.done .last,
+.sr.done .m span,
+.rl .done .m span {
+  color: rgb(var(--fg-2));
+}
+.tick {
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+}
+.tk {
+  display: block;
+  transition: transform 0.18s var(--ease);
+}
+/* (the glow is on the button and not the cube it scales: both on one drawing and Safari redraws it in pieces when the
+   phone has taken the app's graphics away) */
+.tick[aria-pressed='true'] {
+  filter: drop-shadow(0 0 8px rgba(var(--rgb), 0.9));
+}
+.tick.best[aria-pressed='true'] {
+  filter: drop-shadow(0 0 9px rgba(255, 224, 102, 0.95));
+}
+.tick[aria-pressed='true'] .tk {
+  transform: scale(1.12);
+}
+.exb {
+  display: flex;
+  gap: 24px;
+  margin-top: 4px;
+}
+/* the plates for a side, on the end of the bar */
+.plates {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 60px;
+  margin: 2px 0 4px;
+}
+.plates span {
+  font-size: 14px;
+  color: rgb(var(--fg-3));
+  margin-left: 14px;
+}
+.barb {
+  width: 22px;
+  height: 7px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #d7dbee, #7c829f);
+}
+.barb.e {
+  width: 12px;
+}
+.pl {
+  display: block;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #8f7de6, #d9ceff 45%, #7462cc);
+}
+/* lifts on one belt, a round at a time: the round, the belt's weight once, and each lift's reps and tick */
+.rd {
+  display: grid;
+  grid-template-columns: 26px 64px 1fr;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  position: relative;
+}
+.rd + .rd::before {
+  content: '';
+  position: absolute;
+  left: 36px;
+  right: 0;
+  top: 0;
+  height: 1px;
+  background: rgb(var(--line) / 0.15);
+}
+/* over a card of rounds: what its columns are */
+.rd.hdr {
+  min-height: 26px;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: rgb(var(--fg-3));
+}
+.rd.hdr > div {
+  display: grid;
+  grid-template-columns: 1fr 64px 48px;
+  gap: 8px;
+}
+.rd.hdr > div span:nth-child(2) {
+  text-align: center;
+}
+.rd.hdr + .rd::before {
+  display: none;
+}
+/* a round with a weight for each lift: no box for the belt */
+.rd.own {
+  grid-template-columns: 26px 1fr;
+}
+.rd.own .rl > div {
+  grid-template-columns: 1fr 64px 64px 48px;
+}
+.bb {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+.bb .fld {
+  height: 84px;
+}
+.bb small {
+  font-size: 13px;
+  color: rgb(var(--fg-3));
+}
+.rl > div {
+  display: grid;
+  grid-template-columns: 1fr 64px 48px;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+}
+/* whose it is, over last time's: each lift in a round, and a warm-up or a drop set on a card of rounds */
+.rl .m,
+.sr .m {
+  min-width: 0;
+}
+.rl .m b,
+.sr .m b {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15.5px;
+  font-weight: 600;
+}
+.rl .m span,
+.sr .m span {
+  font-size: 14px;
+  color: rgb(var(--fg-3));
+}
+/* what finishing would change in the workout it came from, a line each */
+.chg {
+  margin-top: 2px;
+  transition: opacity 0.2s;
+}
+.chg.off {
+  opacity: 0.4;
+}
+.chg > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 3px 0;
+  font-size: 14.5px;
+}
+.chg span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: rgb(var(--fg-2));
+}
+.chg b {
+  flex: none;
+  font-weight: 600;
+}
+/* a workout minimised: a line over the tabs with what's going */
+.mini {
+  position: fixed;
+  z-index: 29;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--tabbar-gap) + var(--nav-h) + 2px);
+  height: 62px;
+  padding: 0 var(--gut);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  transition: bottom 0.3s var(--ease);
+}
+.mini::before {
+  content: '';
+  position: absolute;
+  left: var(--gut);
+  right: var(--gut);
+  top: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(var(--rgb), 0.55) 14%, rgba(var(--rgb), 0.55) 86%, transparent);
+}
+.mini .m {
+  flex: 1;
+  min-width: 0;
+}
+.mini b {
+  display: block;
+  font-size: 17px;
+  line-height: 22px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mini .m span {
+  font-size: 14px;
+  color: var(--c2);
+  font-weight: 600;
+}
+.mini > svg {
+  color: rgb(var(--fg-2));
+}
+.mini .ico {
+  margin: 0 0 0 -6px;
+}
+
+/* ---- the rating arriving: over everything, and on a wide window it keeps to the app's column ---- */
+.reveal {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  overflow: hidden;
+  background: rgb(var(--ink-0)) var(--fog-football) center / 100% 100% no-repeat;
+  padding: calc(var(--safe-top) + var(--top)) max(var(--gut), calc(50vw - theme('maxWidth.app') / 2 + var(--gut))) calc(var(--sheet-foot) + 10px);
+  display: flex;
+  flex-direction: column;
+}
+.rvc {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.rvs {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--c2);
+  position: relative;
+}
+/* the number sits high enough that a game with nine lines shows them all on a phone */
+.rvn {
+  position: relative;
+  text-align: center;
+  margin-top: 68px;
+  height: 170px;
+  animation: rise 0.5s 0.95s both;
+}
+.rvn b {
+  display: block;
+  font-size: 112px;
+  line-height: 112px;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  color: #fff6cf;
+  text-shadow: 0 0 44px rgba(255, 224, 102, 0.7);
+  font-variant-numeric: tabular-nums;
+}
+.rvn span {
+  font-size: 20px;
+  font-weight: 700;
+  color: rgb(var(--gold));
+}
+.reveal .lines {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin-top: 24px;
+  scrollbar-width: none;
+}
+.reveal .ln {
+  animation: rise 0.4s both;
+}
+.reveal .pair {
+  position: relative;
+  margin-top: 14px;
+  animation: rise 0.4s 2.2s both;
+}
+/* more lines than there's room for: the list scrolls, and fades out at its foot while there are more below */
+.reveal.more .lines {
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(#000 calc(100% - 40px), transparent);
+}
+/* a tap is the end of it: the rating and its lines at once */
+.reveal.now .rvn,
+.reveal.now .ln,
+.reveal.now .pair {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .reveal .rvn,
+  .reveal .ln,
+  .reveal .pair {
+    animation: none;
+  }
+}
+
+/* ---- the tab bar: no bar at all, five tabs on the dark and a light behind the one you're on ---- */
+.nav {
+  position: fixed;
+  z-index: 30;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(var(--tabbar-gap) + var(--tabbar-h));
+  padding-bottom: var(--tabbar-gap);
+  transition: transform 0.3s var(--ease);
+}
+.nav > div {
+  position: relative;
+  display: flex;
+  height: 100%;
+  max-width: theme('maxWidth.app');
+  margin: 0 auto;
+}
+.nav a {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: rgb(var(--fg-4));
+  font-size: 13px;
+  line-height: 17px;
+  font-weight: 600;
+  position: relative;
+  transition: color 0.2s;
+}
+.nav a svg {
+  transition: transform 0.3s var(--ease);
+}
+.nav a.on {
+  color: #fff;
+}
+/* (the glow is on what holds the icon, not on the icon it scales: see .tick) */
+.nav a.on i {
+  filter: drop-shadow(0 0 6px rgba(var(--rgb), 0.9));
+}
+.nav a.on svg {
+  transform: scale(1.16);
+  color: var(--c2);
+}
+.lamp {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: var(--tabbar-h);
+  pointer-events: none;
+  transition: transform 0.34s var(--ease);
+  background: radial-gradient(circle 30px at 50% 24px, rgba(var(--rgb), 0.42), rgba(var(--rgb), 0));
+}
+:root[data-deep] .nav {
+  transform: translateY(110%);
+}
+/* a word from the app, over the tabs and gone in a moment: on a band of dark from edge to edge, so the rows behind
+   it (in the logger there are always some) go out evenly and none is cut in half */
+.toast {
+  position: fixed;
+  z-index: 70;
+  inset: auto 0 calc(var(--tabbar-gap) + var(--nav-h) + var(--mini-h));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 44px var(--gut);
+  font-size: 15.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: #fff;
+  background: linear-gradient(180deg, rgb(var(--ink-0) / 0), rgb(var(--ink-0) / 0.97) 20%, rgb(var(--ink-0) / 0.97) 80%, rgb(var(--ink-0) / 0));
+  pointer-events: none;
+}
+.toast button {
+  pointer-events: auto;
+  color: var(--c2, #a9c4ff);
+}
+:root[data-kb] .toast {
+  bottom: auto;
+  top: calc(var(--vv-top, 0px) + var(--vv-h, 100%) - 106px);
+}
+/* the start-up, and the wait before it */
+.boot {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  transition: opacity 0.26s;
+}
+/* (it still takes presses while it fades: a finger that was down as it ended isn't a press on what's under it) */
+.boot.off {
+  opacity: 0;
+}
+
+/* ---- the player: he walks on the spot on a disc of light, unsmoothed, the way he'd have been drawn then. Beside him
+   his numbers, under him each stat as a rod; on the kit page the parts of him are named round him ---- */
+.stg {
+  position: relative;
+  display: block;
+  touch-action: pan-y;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.stg canvas,
+.lead {
+  position: absolute;
+  pointer-events: none;
+}
+.fig,
+.figs {
+  image-rendering: crisp-edges;
+  image-rendering: pixelated;
+}
+.stg.sm {
+  width: 150px;
+  height: 250px;
+  flex: none;
+}
+.stg.sm .fig {
+  left: 0;
+  top: 0;
+  width: 150px;
+  height: 250px;
+}
+.stg.big {
+  height: 460px;
+  margin: 0 calc(var(--gut) * -1);
+  overflow-x: clip;
+}
+.stg.big .fig {
+  left: calc(50% - 115px);
+  top: 20px;
+  width: 230px;
+  height: 400px;
+}
+.figs {
+  display: block;
+  width: 34px;
+  height: 56px;
+  flex: none;
+  margin: -8px 2px -8px -4px;
+}
+.plr {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+  gap: 22px;
+  align-items: center;
+}
+.pov > b {
+  display: block;
+  font-size: 84px;
+  line-height: 80px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 30px rgba(255, 224, 102, 0.45);
+}
+.pov > span {
+  display: block;
+  font-size: 15px;
+  line-height: 21px;
+  font-weight: 600;
+  color: var(--c2);
+  margin: 2px 0 10px;
+}
+/* "In form", beside his position */
+.pov > span .tag {
+  margin-left: 8px;
+}
+.pov dl div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  min-height: 36px;
+  padding-top: 7px;
+  position: relative;
+}
+.pov dl div + div::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1px;
+  background: linear-gradient(90deg, rgb(var(--line) / 0.15) 70%, transparent);
+}
+.pov dt {
+  font-size: 15px;
+  color: rgb(var(--fg-3));
+}
+.pov dd {
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  margin: 0;
+}
+.lead {
+  left: 50%;
+  top: 0;
+  width: 390px;
+  height: 460px;
+  margin-left: -195px;
+  overflow: visible;
+}
+.lead path {
+  fill: none;
+  stroke: rgb(var(--line) / 0.26);
+  stroke-width: 1;
+}
+.lead circle {
+  fill: rgb(var(--line) / 0.5);
+}
+.lead .on path {
+  stroke: var(--c2);
+  stroke-width: 1.4;
+  stroke-dasharray: 240;
+  filter: drop-shadow(0 0 4px rgba(var(--rgb), 0.9));
+  animation: draw 0.4s var(--ease);
+}
+@keyframes draw {
+  from {
+    stroke-dashoffset: 240;
+  }
+}
+.lead .on circle {
+  fill: #fff;
+}
+.parts {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 390px;
+  height: 460px;
+  margin-left: -195px;
+  pointer-events: none;
+}
+.parts button {
+  position: absolute;
+  height: 44px;
+  margin-top: -22px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: rgb(var(--fg-3));
+  pointer-events: auto;
+  transition:
+    color 0.22s,
+    transform 0.16s var(--ease);
+}
+/* a part's name gives under the thumb, the way a pick does */
+.parts button:active {
+  transform: scale(0.94);
+}
+.parts button.on {
+  color: #fff;
+}
+.parts .dotc {
+  width: 12px;
+  height: 12px;
+  margin: 0;
+  flex: none;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+}
+.pre {
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  align-items: center;
+  margin: 0 -10px;
+}
+.pre b {
+  text-align: center;
+  font-size: 21px;
+  line-height: 28px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.kopts {
+  min-height: 104px;
+}
+.sws {
+  display: flex;
+  justify-content: space-between;
+  margin: 2px -7px 0;
+}
+.sws button {
+  width: 40px;
+  height: 50px;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.sws button::before {
+  content: '';
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--sw);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+  transition:
+    transform 0.2s var(--ease),
+    box-shadow 0.2s;
+}
+.sws button.on::before {
+  transform: scale(1.1);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.28),
+    0 0 0 3px rgb(var(--ink-0)),
+    0 0 0 4.5px #fff,
+    0 0 16px 4px rgba(var(--rgb), 0.8);
+}
+.sws button:active::before {
+  transform: scale(0.84);
+}
+/* the kit's name and a part's colours come up fresh when they change */
+.fresh {
+  animation: fresh 0.26s var(--ease) backwards;
+}
+@keyframes fresh {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@tailwind utilities;
 
 @media (prefers-reduced-motion: reduce) {
   *,

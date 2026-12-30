@@ -1,21 +1,26 @@
-import { FlipHorizontal2, Pencil, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { StreamChart } from '../../components/charts/charts'
 import { PitchHeatmap } from '../../components/charts/PitchHeatmap'
-import { IconButton, Screen } from '../../components/ui/Screen'
-import { Empty, Section, Segmented } from '../../components/ui/bits'
+import { Glyph } from '../../components/icons/Glyph'
+import { Mark } from '../../components/ui/Mark'
+import { Screen } from '../../components/ui/Screen'
+import { Cap, IconBtn, Nums, Quiet, Row, Rows, Section, Segmented, Tag } from '../../components/ui/bits'
 import { useStore } from '../../data/store'
 import { useUi } from '../../data/ui'
 import { useFootballAnalysis, useStream, useWorld } from '../../data/world'
 import { fmt } from '../../lib/format'
-import { FEEL, headToHead, ordinal, ratingTone, result, sameOpponent, type Half } from '../../lib/football'
+import { FEEL, headToHead, ordinal, ratingWord, result, sameOpponent } from '../../lib/football'
 import { zoneBounds } from '../../lib/load'
 import { median } from '../../lib/math'
 import { MatchReplay } from './MatchReplay'
 import { RatingLines } from './RatingLines'
-import { FromTheWatch, Intensity } from './Watch'
+import { FromTheWatch, Halves, Intensity } from './Watch'
 
+/**
+ * One game: the score, the rating and every line that made it, what the watch saw (its numbers, the halves side by
+ * side, where you played, the game played back, how hard it was), and what you wrote about it.
+ */
 export function MatchReportScreen() {
   const { id } = useParams()
   const w = useWorld()
@@ -28,102 +33,89 @@ export function MatchReportScreen() {
   const an = useFootballAnalysis(act, w)
   const stream = useStream(act)
   const [half, setHalf] = useState<'all' | '1' | '2'>('all')
-  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
 
-  // the games against this side before this one, in the same format
-  const before = useMemo(() => (m ? headToHead(w.matches.filter((x) => x.format === m.format && x.date < m.date && sameOpponent(x.opponent, m.opponent)))[0] : undefined), [m, w])
+  // the games against this side before this one, whatever the format: the same count Head to head keeps
+  const before = useMemo(() => (m ? headToHead(w.matches.filter((x) => x.date < m.date && sameOpponent(x.opponent, m.opponent)))[0] : undefined), [m, w])
+  // a rating is judged against games of its own format, so that's what its median is of
   const ratingMedian = useMemo(() => {
     const others = m ? w.matches.filter((x) => x.id !== m.id && x.format === m.format) : []
     return others.length >= 2 ? median(others.map((x) => x.rating)) : undefined
   }, [m, w])
+  const bounds = useMemo(() => zoneBounds(w.profile), [w])
 
   if (!m) {
     return (
-      <Screen title="Match" back>
-        <Empty title="Match not found">It may have been deleted.</Empty>
+      <Screen hue="football" back title="Match">
+        <p className="none">Match not found</p>
       </Screen>
     )
   }
 
   const r = result(m)
-  const tone = ratingTone(m.rating)
   const heat = an ? (half === 'all' ? an.heat : half === '1' ? an.heat.slice(0, an.half) : an.heat.slice(an.half)) : []
-  const bounds = zoneBounds(w.profile)
 
   return (
     <Screen
-      title="Match report"
+      hue="football"
       back
-      bare
-      actions={
-        <IconButton label="Edit match" onClick={() => open({ type: 'logMatch', matchId: m.id })}>
-          <Pencil size={16} strokeWidth={2} />
-        </IconButton>
+      object="ball"
+      sub={`${fmt(m.date, 'EEE d MMM')} · ${m.format}s${before ? ` · ${ordinal(before.games + 1)} meeting` : ''}`}
+      title={
+        <>
+          <span className={`res ${r}`}>{r}</span> {m.scoreFor}–{m.scoreAgainst}
+        </>
       }
+      actions={<IconBtn icon="pen" label="Edit match" onClick={() => open({ type: 'logMatch', matchId: m.id })} />}
     >
-      <div className="label">
-        {fmt(m.date, 'EEEE d MMM · HH:mm')} · {m.format}-a-side{before ? ` · ${ordinal(before.games + 1)} meeting` : ''}
-      </div>
-
-      {/* the score */}
-      <section className="hero mt-3 flex flex-col gap-3.5 bg-ink-1">
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-          <Side name={m.team} ours />
-          <span className="num-hero text-[62px] leading-none">
-            {m.scoreFor}–{m.scoreAgainst}
-          </span>
-          <Side name={m.opponent} />
-        </div>
-        <span className={`pill self-center px-3.5 py-[5px] font-extrabold ${r === 'W' ? '[--p:var(--good)]' : r === 'L' ? '[--p:var(--bad)]' : '[--p:var(--fg-2)]'}`}>
-          {r === 'W' ? 'Win' : r === 'L' ? 'Loss' : 'Draw'}
-        </span>
-        <div className="grid grid-cols-3 border-t border-ink-2 pt-3.5">
-          {[
-            { k: 'Goals', v: m.goals },
-            { k: 'Assists', v: m.assists },
-            { k: 'Felt', v: FEEL[m.feel] },
-          ].map((x) => (
-            <div key={x.k} className="flex min-w-0 flex-col items-center gap-0.5">
-              <span className="num max-w-full truncate text-[24px] leading-[1.2]">{x.v}</span>
-              <span className="label">{x.k}</span>
-            </div>
-          ))}
-        </div>
-      </section>
+      <p className="vs">
+        {m.team} <span>v</span> {m.opponent}
+      </p>
+      <Nums
+        className="gap felt"
+        items={[
+          { v: m.goals, l: 'Goals' },
+          { v: m.assists, l: 'Assists' },
+          { v: FEEL[m.feel], l: 'Felt', cls: 'word' },
+        ]}
+      />
 
       {/* the rating, and every line that moved it from 6.00 */}
-      <section className="hero mt-2.5 flex flex-col gap-1.5 bg-gold-tint">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-[13px] font-bold text-gold-label">Match rating</h2>
-          {ratingMedian !== undefined && (
-            <span className="pill [--p:var(--gold-head)]">
-              Your {m.format}s median {ratingMedian.toFixed(1)}
-            </span>
-          )}
-        </div>
-        <div className="mb-2 mt-0.5 flex items-baseline gap-2.5">
-          <span className="num-hero text-[64px] leading-[0.95] text-gold-head">{m.rating.toFixed(1)}</span>
-          <span className="text-[15px] font-bold text-gold-label">{tone.word}</span>
-        </div>
+      <Section title="Match rating">
+        <Cap
+          value={m.rating.toFixed(1)}
+          size="xl"
+          valueClass="gold"
+          under={ratingWord(m.rating)}
+          right={
+            ratingMedian !== undefined && (
+              <span className="r">
+                <Tag kind="q">Your median {ratingMedian.toFixed(1)}</Tag>
+              </span>
+            )
+          }
+        />
         <RatingLines m={m} />
-      </section>
+      </Section>
 
-      {act && an ? (
+      {act && an && (
         <>
           <FromTheWatch numbers={an} bands={an.bands} />
 
           <Halves halves={an.halves} />
 
-          <section className="tile mt-2.5 flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="t-section">Where you played</h2>
-              <button onClick={() => saveMatch({ ...m, flip: !m.flip })} title="Attacking the other way? Tap to turn it round" className="link text-[12.5px]">
-                <FlipHorizontal2 size={13} strokeWidth={2} className="mr-1" /> Attacking →
+          <Section
+            title="Where you played"
+            right={
+              <button className="turn" onClick={() => saveMatch({ ...m, flip: !m.flip })} aria-label="Attacking the other way: turn the pitch round">
+                <Glyph name="flip" size={16} />
+                Attacking →
               </button>
-            </div>
+            }
+          >
             <PitchHeatmap points={heat} format={m.format} flip={m.flip} />
             <Segmented
-              size="sm"
+              className="gap"
               value={half}
               onChange={setHalf}
               options={[
@@ -132,12 +124,12 @@ export function MatchReportScreen() {
                 { value: '2', label: '2nd half' },
               ]}
             />
-          </section>
+          </Section>
 
           {/* the game played back, on the same pitch */}
           {stream?.lat && <MatchReplay stream={stream} format={m.format} flip={m.flip} />}
 
-          <Intensity an={an} bounds={bounds} fade={an.fadeMinute} />
+          <Intensity an={an} fade={an.fadeMinute} />
 
           {stream?.hr && (
             <Section title="Heart rate">
@@ -145,96 +137,42 @@ export function MatchReportScreen() {
             </Section>
           )}
         </>
+      )}
+
+      {(m.points.length > 0 || m.notes) && (
+        <Section title="In your words" className="words">
+          {m.points.length > 0 && (
+            <Rows tight>
+              {/* what went well first, then what didn't */}
+              {[...m.points.filter((p) => p.good), ...m.points.filter((p) => !p.good)].map((p, i) => (
+                <Row key={i} lead={<Mark good={p.good} />} title={p.text} className={p.big ? 'bigp' : ''} />
+              ))}
+            </Rows>
+          )}
+          {m.notes && <p className="note">{m.notes}</p>}
+        </Section>
+      )}
+
+      {deleting ? (
+        <div className="pair gap2 justify-center">
+          <Quiet onClick={() => setDeleting(false)}>Keep</Quiet>
+          <Quiet
+            bad
+            onClick={() => {
+              deleteMatch(m.id)
+              nav('/football')
+            }}
+          >
+            Delete
+          </Quiet>
+        </div>
       ) : (
-        <Section title="From the watch">
-          <p className="text-[14px] leading-snug text-fg-3">This match isn’t linked to a recording, so there’s no heatmap or work rate. Edit the match to link one.</p>
-        </Section>
+        <div className="gap2">
+          <Quiet bad onClick={() => setDeleting(true)}>
+            Delete match
+          </Quiet>
+        </div>
       )}
-
-      {m.notes && (
-        <Section title="Your notes">
-          <p className="text-[16px] leading-snug text-fg-2">“{m.notes}”</p>
-        </Section>
-      )}
-
-      <div className="mt-8 flex justify-center">
-        {confirmDelete ? (
-          <div className="flex items-center gap-2">
-            <span className="text-[14px] text-fg-3">Delete this match?</span>
-            <button
-              className="btn h-10 bg-bad px-4 text-[13px] text-ink-0"
-              onClick={() => {
-                deleteMatch(m.id)
-                nav('/football')
-              }}
-            >
-              Delete
-            </button>
-            <button className="btn-ghost h-10 px-4 text-[13px]" onClick={() => setConfirmDelete(false)}>
-              Keep
-            </button>
-          </div>
-        ) : (
-          <button onClick={() => setConfirmDelete(true)} className="link text-fg-4">
-            <Trash2 size={14} strokeWidth={2} className="mr-1" /> Delete match
-          </button>
-        )}
-      </div>
     </Screen>
-  )
-}
-
-/**
- * The two halves side by side, the way a match's stats are shown on television: each half's number at its side,
- * and a bar under them split between the two. The bigger part is solid when it's clearly bigger (5% or more).
- */
-function Halves({ halves: [a, b] }: { halves: [Half, Half] }) {
-  const rows = [
-    { key: 'Distance', unit: 'km', a: a.distanceM, b: b.distanceM, show: (m: number) => (m / 1000).toFixed(1) },
-    { key: 'Metres a minute', a: a.mPerMin, b: b.mPerMin, show: (x: number) => String(Math.round(x)) },
-    { key: 'High intensity', unit: 'm', a: a.hiDistM, b: b.hiDistM, show: (m: number) => String(Math.round(m / 10) * 10) },
-    { key: 'Sprints', a: a.sprints, b: b.sprints, show: String },
-    { key: 'Top speed', unit: 'km/h', a: a.topSpeedKmh, b: b.topSpeedKmh, show: (x: number) => x.toFixed(1) },
-    a.avgHr && b.avgHr ? { key: 'Heart rate', unit: 'bpm', a: a.avgHr, b: b.avgHr, show: String } : null,
-  ].filter((r) => r !== null)
-  const side = (x: number, other: number) =>
-    Math.max(x, other) < Math.min(x, other) * 1.05 ? 'rgb(var(--football) / 0.45)' : x > other ? 'rgb(var(--football))' : 'rgb(var(--football) / 0.2)'
-  return (
-    <Section title={`1st half · ${Math.round(a.minutes)}′`} action={<span className="t-section">{`2nd half · ${Math.round(b.minutes)}′`}</span>}>
-      <div className="flex flex-col gap-3">
-        {rows.map((r) => (
-          <div key={r.key} className="flex flex-col gap-1.5">
-            <div className="grid grid-cols-[1fr_auto_1fr] items-baseline gap-2">
-              <span className="num text-[20px] leading-none">{r.show(r.a)}</span>
-              <span className="text-center text-[12.5px] font-semibold text-fg-3">
-                {r.key}
-                {r.unit && <span className="font-medium"> {r.unit}</span>}
-              </span>
-              <span className="num text-right text-[20px] leading-none">{r.show(r.b)}</span>
-            </div>
-            {r.a + r.b > 0 && (
-              <div className="flex h-1.5 gap-[3px]">
-                <span className="rounded-full" style={{ flex: r.a, background: side(r.a, r.b) }} />
-                <span className="rounded-full" style={{ flex: r.b, background: side(r.b, r.a) }} />
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-    </Section>
-  )
-}
-
-/** A side on the scoreboard: its initials in a circle (yours in sage) and its name. */
-function Side({ name, ours }: { name: string; ours?: boolean }) {
-  const words = name.trim().split(/\s+/).filter(Boolean)
-  const initials = (words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? '?').slice(0, 2)).toUpperCase()
-  return (
-    <div className="flex min-w-0 flex-col items-center gap-1.5">
-      <span className={`grid h-[42px] w-[42px] place-items-center rounded-full text-[13px] font-extrabold ${ours ? 'bg-football-tint text-football' : 'bg-ink-2 text-fg-3'}`}>
-        {initials}
-      </span>
-      <span className={`line-clamp-2 break-words text-center text-[13.5px] font-bold leading-[1.2] ${ours ? '' : 'text-fg-2'}`}>{name}</span>
-    </div>
   )
 }

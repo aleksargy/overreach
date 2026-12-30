@@ -1,46 +1,85 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useId, useRef, type ReactNode } from 'react'
 import type { ZoneSeconds } from '../../data/types'
+import { useMeasure, useSeen } from '../light/Drawn'
+import { ZONE_RGB } from '../light/engine'
+import { Nums } from '../ui/bits'
 
-export function useMeasure<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
-  const ref = useRef<T>(null)
-  const [w, setW] = useState(0)
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    setW(el.clientWidth)
-    const ro = new ResizeObserver(([e]) => setW(Math.round(e.contentRect.width)))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-  return [ref, w]
-}
+export { useMeasure }
 
 export const ZONE_VAR = ['--z1', '--z2', '--z3', '--z4', '--z5']
 export const zoneColor = (z: number, a = 1) => `rgb(var(${ZONE_VAR[Math.max(0, Math.min(4, z))]}) / ${a})`
 export const ZONE_NAMES = ['Easy', 'Aerobic', 'Tempo', 'Threshold', 'Max']
 
-export function ZoneBar({ zones, height = 8, labels }: { zones: ZoneSeconds; height?: number; labels?: boolean }) {
+/** A line of light: wide and faint under, thin and bright on top. */
+export function Glow({ d, color = 'var(--c)', width = 2 }: { d: string; color?: string; width?: number }) {
+  return (
+    <g fill="none" stroke={color} strokeLinecap="round" strokeLinejoin="round">
+      <path d={d} strokeOpacity={0.1} strokeWidth={width * 5} />
+      <path d={d} strokeOpacity={0.2} strokeWidth={width * 2.6} />
+      <path d={d} strokeWidth={width} />
+    </g>
+  )
+}
+
+/** A light at a point on a chart: white hot in the middle, its colour round that. */
+export function Orb({ x, y, r = 11, color = 'var(--c)' }: { x: number; y: number; r?: number; color?: string }) {
+  const id = useId()
+  return (
+    <>
+      <defs>
+        <radialGradient id={id}>
+          <stop offset="0" stopColor="white" />
+          <stop offset="0.13" stopColor="white" />
+          <stop offset="0.22" stopColor={color} stopOpacity={0.85} />
+          <stop offset="0.5" stopColor={color} stopOpacity={0.24} />
+          <stop offset="1" stopColor={color} stopOpacity={0} />
+        </radialGradient>
+      </defs>
+      <circle cx={x} cy={y} r={r} fill={`url(#${id})`} />
+    </>
+  )
+}
+
+/** A chart made of lines: it measures itself, and draws in from the left the first time it's on screen. */
+export function useChart(): { ref: React.RefObject<HTMLDivElement | null>; w: number; cls: string } {
+  const [ref, w] = useMeasure<HTMLDivElement>()
+  const seen = useSeen(ref)
+  return { ref, w, cls: `ch drawin ${seen ? 'seen' : ''}` }
+}
+
+/** One line of light cut into its parts, each as long as its share. */
+export function Tube({ parts }: { parts: { v: number; rgb: string }[] }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const seen = useSeen(ref)
+  return (
+    <div ref={ref} className={`drawin ${seen ? 'seen' : ''}`}>
+      <div className="tube">
+        {parts.map((p, i) => (p.v > 0 ? <i key={i} style={{ flexGrow: p.v, background: `rgb(${p.rgb})`, boxShadow: `0 0 9px rgba(${p.rgb},.75)` }} /> : null))}
+      </div>
+    </div>
+  )
+}
+
+/** Time in each heart-rate zone: a line cut into the five, and under it each one's share and minutes. */
+export function ZoneBar({ zones, labels }: { zones: ZoneSeconds; labels?: boolean }) {
   const total = zones.reduce((a, b) => a + b, 0) || 1
   return (
     <div>
-      <div className="flex w-full gap-[3px] overflow-hidden rounded-full" style={{ height }}>
-        {zones.map((s, i) =>
-          s > 0 ? <span key={i} style={{ width: `${(s / total) * 100}%`, background: zoneColor(i) }} title={`Z${i + 1} ${Math.round((s / total) * 100)}%`} /> : null,
-        )}
-      </div>
+      <Tube parts={zones.map((s, i) => ({ v: s, rgb: ZONE_RGB[i] }))} />
       {labels && (
-        <div className="mt-3 grid grid-cols-5 gap-1">
-          {zones.map((s, i) => (
-            <div key={i} className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="h-1.5 w-1.5 rounded-full" style={{ background: zoneColor(i) }} />
-                <span className="text-[12px] font-medium text-fg-3">Z{i + 1}</span>
-              </div>
-              <div className="num mt-1.5 text-[17px]">{Math.round((s / total) * 100)}%</div>
-              <div className="meta mt-0.5 text-[12px]">{Math.round(s / 60)} min</div>
-            </div>
-          ))}
-        </div>
+        <Nums
+          cols={5}
+          // the dot leads the share, so the zone and its minutes have the line under it to themselves
+          items={zones.map((s, i) => ({
+            v: (
+              <>
+                <i className="dotc" style={{ background: `rgb(${ZONE_RGB[i]})` }} />
+                {Math.round((s / total) * 100)}%
+              </>
+            ),
+            l: `Z${i + 1} · ${Math.round(s / 60)}m`,
+          }))}
+        />
       )}
     </div>
   )
@@ -49,46 +88,43 @@ export function ZoneBar({ zones, height = 8, labels }: { zones: ZoneSeconds; hei
 interface SparkProps {
   values: number[]
   height?: number
-  color?: string
-  band?: [number, number]
-  dot?: boolean
   min?: number
   max?: number
-  strokeWidth?: number
-  /** the latest reading's dot */
-  dotR?: number
+  /** thinner, with a smaller light: beside a row */
+  thin?: boolean
 }
 
-export function Sparkline({ values, height = 44, color = 'rgb(var(--fg))', band, dot = true, min, max, strokeWidth = 2.5, dotR = 3.5 }: SparkProps) {
-  const [ref, w] = useMeasure<HTMLDivElement>()
+/** A small line of light ending in the latest reading. */
+export function Sparkline({ values, height = 44, min, max, thin }: SparkProps) {
+  const { ref, w, cls } = useChart()
   const vals = values.filter((v) => Number.isFinite(v))
-  const lo = min ?? Math.min(...vals, ...(band ?? []))
-  const hi = max ?? Math.max(...vals, ...(band ?? []))
-  const pad = Math.max(5, dotR + 1)
+  const lo = min ?? Math.min(...vals)
+  const hi = max ?? Math.max(...vals)
+  const pad = thin ? 8 : 11
   const x = (i: number) => (values.length < 2 ? w / 2 : (i / (values.length - 1)) * (w - pad * 2) + pad)
   const y = (v: number) => height - pad - ((v - lo) / (hi - lo || 1)) * (height - pad * 2)
   const pts = values.map((v, i) => [x(i), y(v)] as const).filter(([, py]) => Number.isFinite(py))
   const d = pts.map(([px, py], i) => `${i ? 'L' : 'M'}${px.toFixed(1)},${py.toFixed(1)}`).join('')
   const last = pts[pts.length - 1]
   return (
-    <div ref={ref} style={{ height }} className="w-full">
+    <div ref={ref} style={{ height }} className={cls}>
       {w > 0 && pts.length > 1 && (
-        <svg width={w} height={height} className="block overflow-visible">
-          {band && <rect x={pad} width={w - pad * 2} y={y(band[1])} height={Math.max(1, y(band[0]) - y(band[1]))} rx={3} fill="rgb(var(--fg) / 0.07)" />}
-          <path d={d} fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinejoin="round" strokeLinecap="round" />
-          {dot && last && <circle cx={last[0]} cy={last[1]} r={dotR} fill="rgb(var(--fg))" />}
+        <svg width={w} height={height} className="block overflow-visible" aria-hidden="true">
+          <Glow d={d} width={thin ? 1.5 : 2} />
+          {last && <Orb x={last[0]} y={last[1]} r={thin ? 8 : 11} />}
         </svg>
       )}
     </div>
   )
 }
 
-export function Legend({ items }: { items: { label: ReactNode; color: string; dashed?: boolean }[] }) {
+/** What each colour in a chart is. */
+export function Legend({ items }: { items: { label: ReactNode; color: string }[] }) {
   return (
-    <div className="flex flex-wrap gap-x-4 gap-y-1">
+    <div className="leg">
       {items.map((it, i) => (
-        <span key={i} className="flex items-center gap-1.5 text-[12.5px] text-fg-3">
-          <span className="h-[2px] w-3 rounded-full" style={{ background: it.dashed ? 'transparent' : it.color, borderTop: it.dashed ? `2px dashed ${it.color}` : undefined }} />
+        <span key={i}>
+          <i className="dotc" style={{ background: it.color }} />
           {it.label}
         </span>
       ))}

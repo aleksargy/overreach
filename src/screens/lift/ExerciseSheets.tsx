@@ -1,7 +1,7 @@
-import { Check, Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { Glyph } from '../../components/icons/Glyph'
 import { Sheet } from '../../components/ui/Sheet'
-import { Field, SearchField, inputCls, plainText, useAutoFocus } from '../../components/ui/bits'
+import { Field, Lit, Row, Rows, SearchField, Segmented, inputCls, plainText, useAutoFocus } from '../../components/ui/bits'
 import { EQUIPMENT, KINDS, MUSCLES } from '../../data/exercises'
 import { useStore } from '../../data/store'
 import type { Equipment, ExerciseKind, Muscle } from '../../data/types'
@@ -9,14 +9,16 @@ import { useUi } from '../../data/ui'
 import { useWorld } from '../../data/world'
 import { fmtKg, historyFor } from '../../lib/lift'
 import { uid } from '../../lib/rng'
-import { EQUIPMENT_LABEL, MUSCLE_LABEL } from './parts'
+import { AddRow, EQUIPMENT_LABEL, MUSCLE_LABEL, StepBox } from './parts'
 
 /** the steps a lift's weight can go up by */
-export const INCREMENTS = [1, 1.25, 2, 2.5, 4, 5, 10]
+const INCREMENTS = [1, 1.25, 2, 2.5, 4, 5, 10]
 /** the step a new exercise goes up by until you pick one: what that kit usually comes in */
 const STEP: Record<Equipment, number> = { barbell: 2.5, dumbbell: 2, machine: 5, cable: 2.5, kettlebell: 4, band: 2.5, bodyweight: 2.5, other: 2.5 }
 /** the range a new exercise starts from, reps or seconds, until three sessions say what yours is */
 const START_RANGE: Record<ExerciseKind, [number, number]> = { weight: [8, 12], 'weighted-bodyweight': [5, 10], bodyweight: [8, 15], duration: [20, 45] }
+
+const optionsOf = <T extends string>(list: { key: T; label: string }[]) => list.map((o) => ({ value: o.key, label: o.label }))
 
 /** Make an exercise of your own. One you have is changed on its page. */
 export function ExerciseSheet() {
@@ -24,70 +26,62 @@ export function ExerciseSheet() {
   const close = useUi((s) => s.close)
   const open = sheet?.type === 'exercise'
   return (
-    <Sheet open={open} onClose={close} title="New exercise">
+    <Sheet open={open} onClose={close} title="New exercise" hue="lift">
       {open && <ExerciseForm initialName={sheet.name} onSaved={sheet.onSaved} />}
     </Sheet>
   )
 }
 
-export function Chips<T extends string | number>({
-  value,
-  options,
-  onChange,
-  format = String,
-}: {
-  value: T
-  options: readonly T[] | { key: T; label: string }[]
-  onChange: (v: T) => void
-  format?: (v: T) => string
-}) {
-  const list = (options as (T | { key: T; label: string })[]).map((o) => (typeof o === 'object' ? o : { key: o, label: format(o) }))
+/**
+ * A lift's weight step, a step of the ones a gym's kit comes in either way: on a lift's page, and on a new exercise.
+ */
+export function WeightStep({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  const smaller = [...INCREMENTS].reverse().find((v) => v < value)
+  const bigger = INCREMENTS.find((v) => v > value)
   return (
-    <div className="flex flex-wrap gap-2">
-      {list.map((o) => (
-        <button key={String(o.key)} type="button" aria-pressed={value === o.key} onClick={() => onChange(o.key)} className={`chip ${value === o.key ? 'chip-on' : ''}`}>
-          {o.label}
-        </button>
-      ))}
+    <div className="row">
+      <span className="m">
+        <b>Weight step</b>
+      </span>
+      <StepBox
+        value={fmtKg(value)}
+        unit="kg"
+        less="A smaller weight step"
+        more="A bigger weight step"
+        onLess={smaller === undefined ? undefined : () => onChange(smaller)}
+        onMore={bigger === undefined ? undefined : () => onChange(bigger)}
+      />
     </div>
   )
 }
 
 /** What a lift works: its main muscle, and the ones that help it, half a set each in a programme's week. */
-export function MuscleChips({ muscle, also, onChange }: { muscle: Muscle; also: Muscle[]; onChange: (muscle: Muscle, also: Muscle[]) => void }) {
+export function MusclePicks({ muscle, also, onChange }: { muscle: Muscle; also: Muscle[]; onChange: (muscle: Muscle, also: Muscle[]) => void }) {
   return (
     <>
-      <div>
-        <div className="label mb-2">Main muscle</div>
-        <Chips
-          value={muscle}
-          options={MUSCLES}
-          onChange={(m) =>
-            onChange(
-              m,
-              also.filter((x) => x !== m),
-            )
-          }
-        />
-      </div>
-      <div>
-        <div className="label mb-2">Also works</div>
-        <div className="flex flex-wrap gap-2">
-          {MUSCLES.filter((m) => m.key !== muscle && m.key !== 'full').map((m) => {
-            const on = also.includes(m.key)
-            return (
-              <button
-                key={m.key}
-                type="button"
-                aria-pressed={on}
-                onClick={() => onChange(muscle, on ? also.filter((x) => x !== m.key) : [...also, m.key])}
-                className={`chip ${on ? 'chip-on' : ''}`}
-              >
-                {m.label}
-              </button>
-            )
-          })}
-        </div>
+      <div className="lab">Main muscle</div>
+      <Segmented
+        kind="wrap"
+        value={muscle}
+        options={optionsOf(MUSCLES)}
+        onChange={(m) =>
+          onChange(
+            m,
+            also.filter((x) => x !== m),
+          )
+        }
+      />
+      <div className="lab">Also works</div>
+      {/* a pick of several: each one picked is lit */}
+      <div className="seg pick wrap mpick">
+        {MUSCLES.filter((m) => m.key !== muscle && m.key !== 'full').map((m) => {
+          const on = also.includes(m.key)
+          return (
+            <button key={m.key} aria-pressed={on} onClick={() => onChange(muscle, on ? also.filter((x) => x !== m.key) : [...also, m.key])} className={on ? 'on' : undefined}>
+              {m.label}
+            </button>
+          )
+        })}
       </div>
     </>
   )
@@ -142,7 +136,7 @@ function ExerciseForm({ initialName, onSaved }: { initialName?: string; onSaved?
   }
 
   return (
-    <div className="flex flex-col gap-6 pb-2">
+    <>
       {/* no "Name" label: iOS offers your contact card to anything called that */}
       <input
         ref={nameRef}
@@ -150,26 +144,18 @@ function ExerciseForm({ initialName, onSaved }: { initialName?: string; onSaved?
         onChange={(e) => setName(e.target.value)}
         onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
         aria-label="Exercise"
-        placeholder="Landmine press"
+        aria-invalid={clash || undefined}
         enterKeyHint="done"
         autoCapitalize="sentences"
         {...plainText}
         className={inputCls}
       />
-      {clash && <p className="-mt-4 text-[13px] text-bad">Already in your list</p>}
+      {clash && <p className="under l bad">Already in your list</p>}
 
-      <div>
-        <div className="label mb-2">Tracked as</div>
-        <div className="grid grid-cols-2 gap-2">
-          {KINDS.map((k) => (
-            <button key={k.key} type="button" onClick={() => setKind(k.key)} className={`chip h-11 justify-start ${kind === k.key ? 'chip-on font-semibold' : ''}`}>
-              {k.label}
-            </button>
-          ))}
-        </div>
-      </div>
+      <div className="lab">Tracked as</div>
+      <Segmented kind="wrap" value={kind} options={optionsOf(KINDS)} onChange={setKind} />
 
-      <MuscleChips
+      <MusclePicks
         muscle={muscle}
         also={also}
         onChange={(m, a) => {
@@ -178,41 +164,29 @@ function ExerciseForm({ initialName, onSaved }: { initialName?: string; onSaved?
         }}
       />
 
-      <div>
-        <div className="label mb-2">Equipment</div>
-        <Chips value={equipment} options={EQUIPMENT} onChange={pickEquipment} />
-      </div>
+      <div className="lab">Equipment</div>
+      <Segmented kind="wrap" value={equipment} options={optionsOf(EQUIPMENT)} onChange={pickEquipment} />
 
       {weighted && (
-        <div>
-          <div className="label mb-2">Go up by</div>
-          <Chips
+        <Rows className="gap">
+          <WeightStep
             value={increment}
-            options={INCREMENTS}
             onChange={(v) => {
               setInc(v)
               setStepPicked(true)
             }}
-            format={(v) => `${fmtKg(v)} kg`}
           />
-        </div>
+        </Rows>
       )}
 
       <Field label="Notes">
-        <textarea
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          rows={2}
-          placeholder="Seat on 4, neutral grip…"
-          autoComplete="off"
-          className={`${inputCls} h-auto py-3`}
-        />
+        <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} autoComplete="off" className={inputCls} />
       </Field>
 
-      <button onClick={save} disabled={!name.trim() || clash} className="btn-primary w-full disabled:opacity-40">
+      <Lit ctr className="gap2" disabled={!name.trim() || clash} onClick={save}>
         Add exercise
-      </button>
-    </div>
+      </Lit>
+    </>
   )
 }
 
@@ -223,19 +197,7 @@ export function PickExerciseSheet() {
   const open = sheet?.type === 'pickExercise'
   const many = open && !!sheet.many
   return (
-    <Sheet
-      open={open}
-      onClose={close}
-      title={many ? 'Add exercises' : 'Add exercise'}
-      full
-      footer={
-        many ? (
-          <button onClick={close} className="btn-primary w-full">
-            Done
-          </button>
-        ) : undefined
-      }
-    >
+    <Sheet open={open} onClose={close} title={many ? 'Add exercises' : 'Add exercise'} hue="lift" full>
       {open && <Picker onPick={sheet.onPick} many={many} />}
     </Sheet>
   )
@@ -254,49 +216,34 @@ function Picker({ onPick, many }: { onPick: (id: string) => void; many: boolean 
     .filter((e) => (muscle === 'all' || e.muscle === muscle) && e.name.toLowerCase().includes(q.trim().toLowerCase()))
     .sort((a, b) => (last.get(b.id) ?? '').localeCompare(last.get(a.id) ?? '') || a.name.localeCompare(b.name))
   return (
-    <div>
+    <>
       <SearchField value={q} onChange={setQ} label="Search exercises" />
-      <div className="no-scrollbar -mx-4 mt-3 flex gap-2 overflow-x-auto px-4">
-        {[{ key: 'all' as const, label: 'All' }, ...MUSCLES].map((m) => (
-          <button key={m.key} onClick={() => setMuscle(m.key)} className={`chip shrink-0 ${muscle === m.key ? 'chip-on' : ''}`}>
-            {m.label}
-          </button>
-        ))}
-      </div>
-      <button onClick={() => openSheet({ type: 'exercise', name: q.trim() || undefined, onSaved: onPick })} className="chip mt-3 h-11 w-full justify-center">
-        <Plus size={16} /> New custom exercise{q.trim() ? `: ${q.trim()}` : ''}
-      </button>
-      <div className="mt-1">
+      <Segmented kind="pick" value={muscle} options={[{ value: 'all' as const, label: 'All' }, ...optionsOf(MUSCLES)]} onChange={setMuscle} />
+      <Rows tight>
+        <AddRow onClick={() => openSheet({ type: 'exercise', name: q.trim() || undefined, onSaved: onPick })}>New exercise{q.trim() ? `: ${q.trim()}` : ''}</AddRow>
         {list.map((e) => {
           const done = added.includes(e.id)
           return (
-            <button
+            <Row
               key={e.id}
-              disabled={done}
-              onClick={() => {
-                onPick(e.id)
-                if (many) setAdded((x) => [...x, e.id])
-                else close()
-              }}
-              className="press flex w-full items-center gap-3 border-b border-ink-3 py-3 text-left"
-            >
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[16px] font-semibold">{e.name}</span>
-                <span className="meta block">
-                  {MUSCLE_LABEL[e.muscle]} · {EQUIPMENT_LABEL[e.equipment]}
-                </span>
-              </span>
-              {done ? (
-                <span className="grid h-7 w-7 place-items-center rounded-full bg-strength text-ink-0">
-                  <Check size={15} strokeWidth={2.75} />
-                </span>
-              ) : (
-                <Plus size={18} className="text-fg-3" />
-              )}
-            </button>
+              onClick={
+                done
+                  ? undefined
+                  : () => {
+                      onPick(e.id)
+                      if (many) setAdded((x) => [...x, e.id])
+                      else close()
+                    }
+              }
+              title={e.name}
+              sub={`${MUSCLE_LABEL[e.muscle]} · ${EQUIPMENT_LABEL[e.equipment]}`}
+              value={done ? <Glyph name="check" size={20} width={2.2} className="inline" /> : undefined}
+              valueClass="text-hue-2"
+              chev={false}
+            />
           )
         })}
-      </div>
-    </div>
+      </Rows>
+    </>
   )
 }

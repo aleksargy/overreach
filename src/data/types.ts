@@ -306,11 +306,16 @@ export interface RoutineItem {
   superset?: string
 }
 
+/** the objects a workout can have turning beside it */
+export type LiftObject = 'dumb' | 'kett' | 'plate' | 'rings'
+
 export interface Routine {
   id: string
   name: string
   focus: string
   items: RoutineItem[]
+  /** the object that turns on its screens and beside its sessions: its own, so two workouts don't look alike (`withObjects`) */
+  object?: LiftObject
 }
 
 /** One go at a programme: from the day it started to the day it ended; the one you're on has no end yet. */
@@ -373,6 +378,20 @@ export interface Race {
 /** The tabs you can hide: Today stays, since it's home and the way into Settings. */
 export type TabKey = 'run' | 'football' | 'lift' | 'body'
 
+/** How the player on the Football tab looks: a colour ('#rrggbb') for each part of him, his shirt's pattern, how his hair is cut and whether he wears dark glasses. */
+export interface Kit {
+  shirt: string
+  trim: string
+  shorts: string
+  socks: string
+  boots: string
+  skin: string
+  hair: string
+  pattern: 'plain' | 'stripes' | 'hoops'
+  style: 'short' | 'spiky' | 'long' | 'mohawk' | 'shaved'
+  shades: boolean
+}
+
 export interface Profile {
   name: string
   hrMax: number
@@ -383,6 +402,8 @@ export interface Profile {
   race?: Race
   /** tabs you've hidden (Settings, Tabs): gone from the tab bar, Today and the + sheet; All activity still lists everything */
   hiddenTabs?: TabKey[]
+  /** how the player looks, once it's been changed. Absent means the kit he comes in (`kitOf`, lib/kit.ts), so this needed no version bump and no migration */
+  kit?: Kit
 }
 
 export interface SyncState {

@@ -1,88 +1,123 @@
+import { useMemo } from 'react'
 import { Bars } from '../../components/charts/charts'
-import { zoneColor } from '../../components/charts/primitives'
-import { Section } from '../../components/ui/bits'
-import type { Bands, FootballAnalysis } from '../../lib/football'
-import { zoneOf } from '../../lib/load'
+import { Tube } from '../../components/charts/primitives'
+import { ZONE_RGB, type GlassName } from '../../components/light/engine'
+import { Nums, Section } from '../../components/ui/bits'
+import type { Bands, FootballAnalysis, Half } from '../../lib/football'
 
 // What the watch saw in a session of football, as a match report and a training session's page both show it.
+
+/** each speed and the light it's drawn in, slowest first */
+const SPEEDS: [string, keyof Bands, string][] = [
+  ['Walk', 'walk', ZONE_RGB[0]],
+  ['Jog', 'jog', ZONE_RGB[1]],
+  ['Run', 'run', ZONE_RGB[2]],
+  ['Sprint', 'sprint', ZONE_RGB[3]],
+]
 
 /**
  * Distance, top speed, sprints and metres a minute, and where the distance came from when the session's stream has
  * been read (`bands`): until then the numbers come from its summary.
  */
-export function FromTheWatch({
-  numbers,
-  bands,
-  className = 'mt-2.5',
-}: {
-  numbers: { distanceM: number; topSpeedKmh: number; sprints: number; mPerMin: number }
-  bands?: Bands
-  className?: string
-}) {
+export function FromTheWatch({ numbers, bands }: { numbers: { distanceM: number; topSpeedKmh: number; sprints: number; mPerMin: number }; bands?: Bands }) {
   return (
-    <section className={`tile flex flex-col gap-2.5 ${className}`}>
-      <h2 className="t-section">From the watch</h2>
-      <div className="grid grid-cols-4">
-        {[
-          { v: (numbers.distanceM / 1000).toFixed(1), u: 'km' },
-          { v: numbers.topSpeedKmh.toFixed(1), u: 'km/h top' },
-          { v: String(numbers.sprints), u: 'sprints' },
-          { v: String(Math.round(numbers.mPerMin)), u: 'm/min' },
-        ].map((x) => (
-          <div key={x.u} className="flex min-w-0 flex-col gap-0.5">
-            <span className="num text-[22px] leading-[1.2]">{x.v}</span>
-            <span className="truncate text-[11.5px] font-semibold text-fg-3">{x.u}</span>
-          </div>
-        ))}
-      </div>
-      {bands && <Speeds bands={bands} />}
-    </section>
-  )
-}
-
-/** Under a kilometre in metres (to 10), over it in kilometres. */
-const distance = (m: number) => (m < 995 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`)
-
-/** Where the distance came from: one bar split by speed, sage getting stronger with it, and each part's distance under it. */
-function Speeds({ bands }: { bands: Bands }) {
-  const parts = [
-    { key: 'Walk', m: bands.walk, color: 'rgb(var(--football) / 0.2)' },
-    { key: 'Jog', m: bands.jog, color: 'rgb(var(--football) / 0.45)' },
-    { key: 'Run', m: bands.run, color: 'rgb(var(--football) / 0.7)' },
-    { key: 'Sprint', m: bands.sprint, color: 'rgb(var(--football))' },
-  ]
-  return (
-    <div className="mt-1 flex flex-col gap-3 border-t border-ink-2 pt-3.5">
-      <div className="flex h-3 gap-[3px]">
-        {parts.map((p) => (p.m > 0 ? <span key={p.key} className="min-w-2 rounded-md" style={{ flex: p.m, background: p.color }} /> : null))}
-      </div>
-      <div className="grid grid-cols-4">
-        {parts.map((p) => (
-          <div key={p.key} className="flex min-w-0 flex-col gap-[3px]">
-            <span className="label flex items-center gap-1.5">
-              <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: p.color }} />
-              {p.key}
-            </span>
-            <span className="text-[14px] font-bold">{distance(p.m)}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-/** Metres every five minutes, each bar in the zone its heart rate was in; a game's fade marked where it started. */
-export function Intensity({ an, bounds, fade }: { an: FootballAnalysis; bounds: number[]; fade?: number }) {
-  return (
-    <Section title="Intensity" action={<span className="label">Metres per 5 minutes</span>}>
-      <Bars
-        values={an.buckets.map((b) => Math.round(b.distM))}
-        labels={an.buckets.map((b, i) => (i % 2 === 0 ? `${b.startMin}′` : null))}
-        colors={an.buckets.map((b) => (b.avgHr ? zoneColor(zoneOf(b.avgHr, bounds)) : 'rgb(var(--fg-4))'))}
-        marker={fade !== undefined ? { index: fade / 5, label: `Fade ${fade}′` } : undefined}
-        height={140}
-        valueLabels
+    <Section title="From the watch">
+      <Nums
+        cols={4}
+        items={[
+          { v: (numbers.distanceM / 1000).toFixed(1), l: 'km' },
+          { v: numbers.topSpeedKmh.toFixed(1), l: 'km/h top' },
+          { v: String(numbers.sprints), l: 'sprints' },
+          { v: String(Math.round(numbers.mPerMin)), l: 'm/min' },
+        ]}
       />
+      {bands && <Speeds bands={bands} />}
+    </Section>
+  )
+}
+
+/** Where the distance came from: one line of light cut by speed, and each part's distance under it (under a kilometre in metres, to 10). */
+function Speeds({ bands }: { bands: Bands }) {
+  return (
+    <>
+      <div className="gap">
+        <Tube parts={SPEEDS.map(([, key, rgb]) => ({ v: bands[key], rgb }))} />
+      </div>
+      <Nums
+        cols={4}
+        small
+        items={SPEEDS.map(([name, key, rgb]) => {
+          const m = bands[key]
+          const far = m >= 995
+          return {
+            v: far ? (m / 1000).toFixed(1) : String(Math.round(m / 10) * 10),
+            u: far ? 'km' : 'm',
+            l: (
+              <>
+                <i className="dotc" style={{ background: `rgb(${rgb})` }} />
+                {name}
+              </>
+            ),
+          }
+        })}
+      />
+    </>
+  )
+}
+
+/**
+ * The two halves side by side, the way a match's stats are shown on television: each half's number at its side, and
+ * a line under them split between the two. The bigger part is lit when it's clearly bigger (5% or more).
+ */
+export function Halves({ halves: [a, b] }: { halves: [Half, Half] }) {
+  const rows = [
+    { key: 'Distance', unit: 'km', a: a.distanceM, b: b.distanceM, show: (m: number) => (m / 1000).toFixed(1) },
+    { key: 'Metres a minute', a: a.mPerMin, b: b.mPerMin, show: (x: number) => String(Math.round(x)) },
+    { key: 'High intensity', unit: 'm', a: a.hiDistM, b: b.hiDistM, show: (m: number) => String(Math.round(m / 10) * 10) },
+    { key: 'Sprints', a: a.sprints, b: b.sprints, show: String },
+    { key: 'Top speed', unit: 'km/h', a: a.topSpeedKmh, b: b.topSpeedKmh, show: (x: number) => x.toFixed(1) },
+    a.avgHr && b.avgHr ? { key: 'Heart rate', unit: 'bpm', a: a.avgHr, b: b.avgHr, show: String } : null,
+  ].filter((r) => r !== null)
+  return (
+    <Section className="halves" title={`1st half · ${Math.round(a.minutes)}′`} right={`2nd half · ${Math.round(b.minutes)}′`}>
+      {rows.map((r) => {
+        const share = r.a + r.b > 0 ? (r.a / (r.a + r.b)) * 100 : 0
+        return (
+          <div key={r.key} className="hv">
+            <b>{r.show(r.a)}</b>
+            <span>
+              {r.key}
+              {r.unit && ` ${r.unit}`}
+            </span>
+            <b>{r.show(r.b)}</b>
+            {r.a + r.b > 0 && (
+              <>
+                <i className={r.a >= r.b * 1.05 ? 'on' : undefined} style={{ width: `${share * 0.92}%` }} />
+                <i className={r.b >= r.a * 1.05 ? 'r on' : 'r'} style={{ width: `${(100 - share) * 0.92}%` }} />
+              </>
+            )}
+          </div>
+        )
+      })}
+    </Section>
+  )
+}
+
+/** Metres every five minutes as rods of glass, the best five's metres over it; from where a game faded they're rose, and the section says the minute. */
+export function Intensity({ an, fade }: { an: FootballAnalysis; fade?: number }) {
+  const rods = useMemo(() => {
+    const values = an.buckets.map((b) => Math.round(b.distM))
+    const top = values.indexOf(Math.max(...values))
+    return {
+      values,
+      labels: an.buckets.map((b, i) => (i % 2 === 0 ? `${b.startMin}′` : null)),
+      glass: an.buckets.map<GlassName>((b) => (fade !== undefined && b.startMin + 5 > fade ? 'rose' : 'green')),
+      over: values.map((v, i) => (i === top ? String(v) : null)),
+    }
+  }, [an, fade])
+  return (
+    <Section title="Intensity" right={fade !== undefined ? <i className="bad not-italic">Faded from {fade}′</i> : 'Metres per 5 minutes'}>
+      <Bars values={rods.values} labels={rods.labels} glass={rods.glass} valueLabels={rods.over} height={170} />
     </Section>
   )
 }

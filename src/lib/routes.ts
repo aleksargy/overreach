@@ -3,7 +3,7 @@
 // be put in one frame and drawn together, with no map underneath: the streets run most come out brightest.
 
 import type { Activity } from '../data/types'
-import type { Streets } from './fog'
+import type { Streets } from './streets'
 import { KY, kxAt } from './ghost'
 
 export interface RunMap {
@@ -204,7 +204,7 @@ export interface StreetTile {
 const STREET_TILE_M = 2000
 
 /**
- * Vienna's streets, as fog of war has them (src/lib/fog.ts), on the world map: put back into latitude and longitude
+ * Vienna's streets (src/lib/streets.ts) on the world map: put back into latitude and longitude
  * from where they're measured, the way a run's outline is (`onWorld`), so the two meet at street level. In squares by
  * where each stretch starts.
  */

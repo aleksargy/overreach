@@ -1,4 +1,4 @@
-export const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x))
+export const clamp = (x: number, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, x))
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 export const round = (x: number, dp = 0) => {
   const f = 10 ** dp

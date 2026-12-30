@@ -5,6 +5,7 @@ import { SAMPLE_ROUTINES, exercisesOf } from '../data/exercises'
 import type { BodyEntry, Exercise, Match, Profile, Programme, Routine, Workout } from '../data/types'
 import { withPoints } from './football'
 import { withEquipment } from './lift'
+import { withObjects } from './objects'
 
 export interface Backup {
   profile: Profile
@@ -41,8 +42,10 @@ export function backupOf(s: Backup): Backup {
   return { profile, matches, hiddenMatchIds, skippedRatings, training, workouts, customExercises, exerciseEdits, routines, programmes, body }
 }
 
+/** what a workout is, without the object it's been given to turn */
+const plain = (r: Routine) => JSON.stringify({ ...r, object: undefined })
 /** the four workouts every phone used to start with, as they were handed out */
-const STARTERS = new Map(SAMPLE_ROUTINES.map((r) => [r.id, JSON.stringify(r)]))
+const STARTERS = new Map(SAMPLE_ROUTINES.map((r) => [r.id, plain(r)]))
 
 /**
  * Your workouts without the starters you never touched. Every phone used to
@@ -50,7 +53,7 @@ const STARTERS = new Map(SAMPLE_ROUTINES.map((r) => [r.id, JSON.stringify(r)]))
  * you changed, or logged a session with, is yours and stays.
  */
 export function withoutStarters(routines: Routine[], workouts: Workout[]): Routine[] {
-  return routines.filter((r) => STARTERS.get(r.id) !== JSON.stringify(r) || workouts.some((w) => w.routineId === r.id))
+  return routines.filter((r) => STARTERS.get(r.id) !== plain(r) || workouts.some((w) => w.routineId === r.id))
 }
 
 /** Anything you'd miss: a match, a session, a weigh-in, or an exercise, a workout or a programme of your own. */
@@ -79,7 +82,7 @@ export function merge(mine: Backup, saved: Partial<Backup>): Backup {
     workouts: withEquipment(join(mine.workouts, saved.workouts), new Map(exercisesOf(customExercises, exerciseEdits).map((e) => [e.id, e]))),
     customExercises,
     exerciseEdits,
-    routines: withoutStarters(join(mine.routines, saved.routines), join(mine.workouts, saved.workouts)),
+    routines: withObjects(withoutStarters(join(mine.routines, saved.routines), join(mine.workouts, saved.workouts))),
     programmes: join(mine.programmes ?? [], saved.programmes),
     body: join(mine.body, saved.body),
   }

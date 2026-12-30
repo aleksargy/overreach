@@ -1,13 +1,17 @@
-import { ChevronLeft, LocateFixed } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Navigate, useNavigate } from 'react-router'
+import { Navigate } from 'react-router'
+import { RUN_LIGHT, orb, still } from '../../components/light/engine'
+import { onWiped } from '../../components/light/loop'
+import { Screen } from '../../components/ui/Screen'
+import { IconBtn } from '../../components/ui/bits'
 import { fetchCoast } from '../../data/api'
-import { useFog } from '../../data/fog'
+import { useStreets } from '../../data/streets'
 import { useWorld } from '../../data/world'
 import { cellBounds, cellBox, cellsIn, cellsOf } from '../../lib/coast'
-import type { Streets } from '../../lib/fog'
-import { outlinesOf, runWorldOf, streetsOnWorld, tilesIn, toWorld, type Box, type WorldLine } from '../../lib/routes'
+import { KY, kxAt } from '../../lib/ghost'
+import type { Streets } from '../../lib/streets'
+import { fromWorld, outlinesOf, runMapOf, runWorldOf, streetsOnWorld, tilesIn, toWorld, type Box, type WorldLine } from '../../lib/routes'
 
 /** the most zoomed in, px a world unit: about 3 m a pixel at Vienna's latitude, finer than an outline's 100 m steps */
 const MOST_IN = 2 ** 23
@@ -23,8 +27,15 @@ const COAST = new Map<string, WorldLine[]>()
 const STREETS_FROM = 2 ** 20
 /** … and are all there from here (zoom 14) */
 const STREETS_IN = 2 ** 22
-/** how bright Vienna's streets get: fog of war's unlit ones are 0.055, and here they're what there is to go by */
-const STREETS_ALPHA = 0.12
+/** how bright Vienna's streets get: faint, under runs that are light themselves */
+const STREETS_ALPHA = 0.14
+/** the lines of the map itself, countries and streets: a cool white, so the runs' light stays the brightest thing */
+const LINE = '205,228,245'
+/** how far the bar of the scale may be (px), and the distances it can say (m) */
+const SCALE_PX = 54
+const SCALE_M = [50, 100, 200, 500, 1000, 2000, 5000, 10_000, 20_000, 50_000, 100_000, 200_000, 500_000, 1_000_000, 2_000_000, 5_000_000]
+/** metres round the equator, which is one world unit across */
+const EQUATOR_M = 40_075_017
 /** the streets are drawn in this many units a world unit, from where they're measured, so the numbers stay small */
 const LOCAL = 2 ** 20
 /** Vienna's streets as paths to draw, a square at a time, made the first time they're needed and kept */
@@ -44,8 +55,10 @@ const streetPaths = (net: Streets) => {
   })
   return (paths = { net, origin, squares })
 }
-/** a place smaller than this on screen (px) is a dot, so it can be found from far out */
+/** a place smaller than this on screen (px) is a light, so it can be found from far out; a tap on it goes there */
 const DOT_PX = 14
+/** how close a tap has to be to a place's light (px) */
+const TAP_PX = 26
 /** room round home's runs when the map opens (px) */
 const PAD = 28
 
@@ -54,24 +67,37 @@ interface View {
   cy: number
   scale: number
 }
+/** a move of the map from one view to another: how long it takes (ms), and how far it pulls back on the way (in log scale) */
+interface Flight {
+  from: View
+  to: View
+  t0: number
+  ms: number
+  back: number
+}
 
 /**
  * Every run on a map you can move about on, full screen: drag to move, pinch or scroll to zoom, double-tap to zoom in.
  * It opens on home's runs, as the Run tab draws them; zoom out and the places run in away from home (a holiday, a race
- * somewhere else) show as dots until they're big enough to see. Runs are light on the dark, faint on their own and
- * brighter where they run over each other; countries are thin white lines, finer as you zoom in, and close in round where
- * the runs went they're OpenStreetMap's, on the streets. In sample data there's no server to ask, so it's 1:10m throughout.
- * Zoomed in on Vienna, its streets (fog of war's) come in faintly under the runs.
+ * somewhere else) show as lights until they're big enough to see, and a tap on one goes there. Runs are lines of light
+ * over the fog, faint on their own and brighter where they run over each other, with a light where most start;
+ * countries are thin pale lines, finer as you zoom in, and close in round where the runs went they're OpenStreetMap's,
+ * on the streets. In sample data there's no server to ask, so it's 1:10m throughout. Zoomed in on Vienna, its streets
+ * come in faintly under the runs.
  */
 export function RunMapScreen() {
   const w = useWorld()
-  const nav = useNavigate()
   const world = useMemo(() => runWorldOf(w.activities), [w.activities])
+  // where most runs start, on the world map, for the light there
+  const homeAt = useMemo(() => {
+    const m = runMapOf(w.activities)
+    return m?.home ? toWorld(m.at[0] + m.home[1] / KY, m.at[1] + m.home[0] / kxAt(m.at[0])) : undefined
+  }, [w.activities])
   // the cells the server keeps OpenStreetMap's lines for, worked out from the runs as it does
   const cells = useMemo(() => new Set(w.mode === 'live' ? cellsOf(w.activities) : []), [w.mode, w.activities])
-  // Vienna's streets, once a run has gone along one (fog of war's, loaded with it)
-  const fog = useFog(w.activities)
-  const vienna = w.mode === 'live' ? fog?.streets : undefined
+  // Vienna's streets, once a run has been there
+  const streets = useStreets(w.activities)
+  const vienna = w.mode === 'live' ? streets : undefined
   // the outlines load with the map, not with the app
   const [outlines, setOutlines] = useState<WorldLine[]>()
   useEffect(() => {
@@ -90,6 +116,7 @@ export function RunMapScreen() {
   const asked = useRef(new Set<string>())
   const redraw = useRef<() => void>(() => undefined)
   const credit = useRef<HTMLAnchorElement>(null)
+  const ruler = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   // where the map is: the world point in the middle of the screen, and px a world unit; kept across loads
   const view = useRef<View | undefined>(undefined)
@@ -99,13 +126,13 @@ export function RunMapScreen() {
     const c = canvas.current
     if (!c || !world) return
     const ctx = c.getContext('2d')!
-    const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim().split(/\s+/).join(',')
-    const [ink, fg, light] = [css('--ink-0'), css('--fg'), css('--run-head')]
     let W = 0
     let H = 0
     let frame = 0
-    let fly: { from: View; to: View; t0: number } | undefined
+    let fly: Flight | undefined
     let alive = true
+    // what the scale last said, so the page is only touched when it changes
+    let ruled = ''
     // whether OpenStreetMap's credit shows, as the last draw left it (the map can load again with it showing)
     let credited = credit.current ? !credit.current.hidden : false
 
@@ -170,13 +197,14 @@ export function RunMapScreen() {
     const draw = () => {
       frame = 0
       if (fly) {
-        const k = Math.min(1, (performance.now() - fly.t0) / 280)
-        const e = 1 - (1 - k) ** 3
+        const k = Math.min(1, (performance.now() - fly.t0) / fly.ms)
+        // a short hop eases out; a long one eases both ways and pulls back on the way, so you see where you're going
+        const e = fly.back ? (k < 0.5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2) : 1 - (1 - k) ** 3
         const { from, to } = fly
         view.current = {
           cx: from.cx + (to.cx - from.cx) * e,
           cy: from.cy + (to.cy - from.cy) * e,
-          scale: Math.exp(Math.log(from.scale) + (Math.log(to.scale) - Math.log(from.scale)) * e),
+          scale: Math.exp(Math.log(from.scale) + (Math.log(to.scale) - Math.log(from.scale)) * e - fly.back * Math.sin(Math.PI * k)),
         }
         if (k < 1) frame = requestAnimationFrame(draw)
         else fly = undefined
@@ -185,8 +213,9 @@ export function RunMapScreen() {
       const dpr = Math.min(3, window.devicePixelRatio || 1)
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.globalCompositeOperation = 'source-over'
-      ctx.fillStyle = `rgb(${ink})`
-      ctx.fillRect(0, 0, W, H)
+      ctx.globalAlpha = 1
+      // nothing behind the map but the fog
+      ctx.clearRect(0, 0, W, H)
       const X = (x: number) => (x - cx) * scale + W / 2
       const Y = (y: number) => (y - cy) * scale + H / 2
       const seen = (b: Box) => X(b[2]) >= -4 && X(b[0]) <= W + 4 && Y(b[3]) >= -4 && Y(b[1]) <= H + 4
@@ -218,7 +247,7 @@ export function RunMapScreen() {
         coastIn([cx - 2 * hw, cy - 2 * hh, cx + 2 * hw, cy + 2 * hh])
         osm = coastIn([cx - hw, cy - hh, cx + hw, cy + hh])
       }
-      ctx.strokeStyle = `rgba(${fg},0.45)`
+      ctx.strokeStyle = `rgba(${LINE},0.42)`
       ctx.lineWidth = 1
       ctx.lineJoin = 'round'
       if (countries) {
@@ -244,8 +273,6 @@ export function RunMapScreen() {
           }
         ctx.stroke()
       }
-      // OpenStreetMap's credit, while its lines are on the map
-      if (drawn !== credited && credit.current) credit.current.hidden = !(credited = drawn)
       // Vienna's streets, faint under the runs: none where the map opens on home, coming in as you zoom in, all there
       // by zoom 14. Only the squares in view are drawn, so a pinch stays smooth
       const k = vienna ? Math.min(1, Math.max(0, Math.log2(scale / STREETS_FROM) / Math.log2(STREETS_IN / STREETS_FROM))) : 0
@@ -255,37 +282,70 @@ export function RunMapScreen() {
         const s = scale / LOCAL
         ctx.setTransform(dpr * s, 0, 0, dpr * s, dpr * ((origin[0] - cx) * scale + W / 2), dpr * ((origin[1] - cy) * scale + H / 2))
         ctx.lineWidth = 1 / s
-        ctx.strokeStyle = `rgba(${fg},${a.toFixed(3)})`
-        for (const q of squares) if (seen(q.box)) ctx.stroke(q.path)
+        ctx.strokeStyle = `rgba(${LINE},${a.toFixed(3)})`
+        for (const q of squares)
+          if (seen(q.box)) {
+            ctx.stroke(q.path)
+            drawn = true
+          }
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       }
-      // runs: light on the dark, each one faint, adding up where they run over each other
+      // OpenStreetMap's credit, while its lines are on the map: the coast and borders, or Vienna's streets
+      if (drawn !== credited && credit.current) credit.current.hidden = !(credited = drawn)
+      // runs: lines of light, each one faint, adding up where they run over each other
       ctx.globalCompositeOperation = 'lighter'
       ctx.lineCap = 'round'
       ctx.lineJoin = 'round'
-      ctx.lineWidth = Math.max(1.1, Math.min(2.2, 1.1 + (Math.log2(scale) - 17) * 0.25))
-      ctx.strokeStyle = `rgba(${light},0.3)`
+      const lw = Math.max(1.1, Math.min(2.2, 1.1 + (Math.log2(scale) - 20) * 0.3))
       for (const r of world.runs)
         if (seen(r.box)) {
           ctx.beginPath()
           trace(r.xy)
+          ctx.strokeStyle = RUN_LIGHT.glow
+          ctx.lineWidth = lw * 3.4
+          ctx.stroke()
+          ctx.strokeStyle = RUN_LIGHT.line
+          ctx.lineWidth = lw
           ctx.stroke()
         }
-      // a place too small to see from here is a dot, bigger the more runs there
-      for (const p of world.places) {
-        if (Math.max((p.box[2] - p.box[0]) * scale, (p.box[3] - p.box[1]) * scale) >= DOT_PX || !seen(p.box)) continue
-        ctx.beginPath()
-        ctx.arc(X(p.x), Y(p.y), Math.min(5, 2.5 + Math.log2(p.runs) * 0.5), 0, Math.PI * 2)
-        ctx.fillStyle = `rgba(${light},0.85)`
-        ctx.fill()
+      // a light where most runs start, once home is big enough to see
+      if (homeAt && !small(world.start, scale)) orb(ctx, X(homeAt[0]), Y(homeAt[1]), 12, 1, 'cyan')
+      // a place too small to see from here is a light, bigger the more runs there
+      for (const p of world.places) if (small(p.box, scale) && seen(p.box)) orb(ctx, X(p.x), Y(p.y), 12 + Math.min(6, Math.log2(p.runs) * 1.5), 1, 'cyan')
+      ctx.globalCompositeOperation = 'source-over'
+      // the scale: the longest round distance that fits its bar, at the latitude in the middle of the screen
+      const perM = scale / (EQUATOR_M * Math.cos((fromWorld(cx, cy)[0] * Math.PI) / 180))
+      const m = [...SCALE_M].reverse().find((d) => d * perM <= SCALE_PX) ?? SCALE_M[0]
+      const says = `${Math.round(m * perM)}|${m}`
+      if (ruler.current && says !== ruled) {
+        ruled = says
+        ruler.current.style.width = `${Math.round(m * perM)}px`
+        ruler.current.textContent = m < 1000 ? `${m} m` : `${m / 1000} km`
       }
     }
+    const small = (b: Box, scale: number) => Math.max((b[2] - b[0]) * scale, (b[3] - b[1]) * scale) < DOT_PX
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(draw)
     }
     redraw.current = () => alive && schedule()
-    const flyTo = (to: View) => {
-      fly = { from: view.current!, to: hold(to), t0: performance.now() }
+    // a nudge: twice as close where you tapped
+    const hop = (to: View) => {
+      fly = { from: view.current!, to: hold(to), t0: performance.now(), ms: 280, back: 0 }
+      schedule()
+    }
+    // somewhere else: a longer flight, pulling back far enough on the way to see both ends when they're far apart
+    const flyTo = (target: View) => {
+      const from = view.current!
+      const to = hold(target)
+      if (still()) {
+        fly = undefined
+        view.current = to
+        return schedule()
+      }
+      const dist = Math.hypot(to.cx - from.cx, to.cy - from.cy)
+      const lo = Math.min(from.scale, to.scale)
+      const both = (Math.min(W, H) * 0.5) / Math.max(dist, 1e-12)
+      fly = { from, to, t0: performance.now(), ms: dist * lo > 700 ? 1500 : 620, back: Math.max(0, Math.log(lo / both)) }
       schedule()
     }
     home.current = () => flyTo(fit(world.start))
@@ -356,8 +416,14 @@ export function RunMapScreen() {
       // a second tap close to the first, quickly: twice as close, there
       if (e.type !== 'pointerup' || fingers.size || !was || moved > 8) return
       const t = performance.now()
-      if (tap && t - tap.t < 320 && Math.hypot(was.x - tap.x, was.y - tap.y) < 30) {
-        flyTo(zoomAround(view.current!, was.x, was.y, view.current!.scale * 2))
+      const v = view.current!
+      // a tap on a place's light goes there
+      const lit = world.places.find((p) => small(p.box, v.scale) && Math.hypot((p.x - v.cx) * v.scale + W / 2 - was.x, (p.y - v.cy) * v.scale + H / 2 - was.y) < TAP_PX)
+      if (lit) {
+        tap = undefined
+        flyTo(fit(lit.box))
+      } else if (tap && t - tap.t < 320 && Math.hypot(was.x - tap.x, was.y - tap.y) < 30) {
+        hop(zoomAround(v, was.x, was.y, v.scale * 2))
         tap = undefined
       } else tap = { t, ...was }
     }
@@ -373,8 +439,10 @@ export function RunMapScreen() {
     c.addEventListener('pointerup', up)
     c.addEventListener('pointercancel', up)
     c.addEventListener('wheel', wheel, { passive: false })
+    const off = onWiped(schedule, c)
     return () => {
       alive = false
+      off()
       ro.disconnect()
       cancelAnimationFrame(frame)
       c.removeEventListener('pointerdown', down)
@@ -383,36 +451,24 @@ export function RunMapScreen() {
       c.removeEventListener('pointercancel', up)
       c.removeEventListener('wheel', wheel)
     }
-  }, [world, outlines, cells, vienna])
+  }, [world, outlines, cells, vienna, homeAt])
 
-  const back = () => (window.history.length > 1 ? nav(-1) : nav('/run'))
   // nothing to draw: back to the Run tab
   if (!world) return <Navigate to="/run" replace />
-  return createPortal(
-    <div className="layer z-[45] bg-ink-0">
-      <canvas ref={canvas} className="absolute inset-0 block h-full w-full touch-none select-none" role="img" aria-label={`${world.runs.length} runs on a map`} />
-      {/* the band iOS frosts under the status bar is painted over, so the map moves away under it */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-[var(--edge)] bg-ink-0" />
-      <div className="gutter pointer-events-none absolute inset-x-0 top-[var(--edge)] mx-auto flex max-w-app items-center justify-between">
-        <button aria-label="Back" title="Back" onClick={back} className="round pointer-events-auto">
-          <ChevronLeft size={20} strokeWidth={2.2} className="-ml-px" />
-        </button>
-        <button aria-label="Back to where most of your runs are" title="Home" onClick={() => home.current()} className="round pointer-events-auto">
-          <LocateFixed size={17} strokeWidth={2} />
-        </button>
-      </div>
-      <a
-        ref={credit}
-        hidden
-        href="https://www.openstreetmap.org/copyright"
-        target="_blank"
-        rel="noreferrer"
-        className="absolute left-4 text-[10px] font-semibold leading-none text-fg-4"
-        style={{ bottom: 'calc(var(--safe-bottom) + 10px)' }}
-      >
-        © OpenStreetMap
-      </a>
-    </div>,
-    document.body,
+  // the map is the whole screen, under the bar and the top edge's fade; it isn't inside the screen that slides in,
+  // which would have it measured before it's the size of the screen
+  return (
+    <Screen hue="run" back clear actions={<IconBtn icon="home" label="Back to where most of your runs are" onClick={() => home.current()} />}>
+      {createPortal(
+        <div className="mapl">
+          <canvas ref={canvas} role="img" aria-label={`${world.runs.length} runs on a map`} />
+          <div ref={ruler} className="ruler" aria-hidden="true" />
+          <a ref={credit} hidden href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
+            © OpenStreetMap
+          </a>
+        </div>,
+        document.body,
+      )}
+    </Screen>
   )
 }

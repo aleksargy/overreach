@@ -1,16 +1,16 @@
 import { differenceInCalendarDays, parseISO } from 'date-fns'
-import { X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
+import { Glyph } from '../../components/icons/Glyph'
 import { Screen } from '../../components/ui/Screen'
-import { Empty } from '../../components/ui/bits'
+import { Empty, Lit, Quiet, Rows } from '../../components/ui/bits'
 import { useStore } from '../../data/store'
 import type { RoutineItem } from '../../data/types'
 import { useUi } from '../../data/ui'
 import { useWorld } from '../../data/world'
 import { focusOf, lastDone, supersetTags, targetText, tidySupersets, toggleSuperset } from '../../lib/lift'
 import { uid } from '../../lib/rng'
-import { AddRow, Sortable, StepBox, SupersetLink, TitleField, daysAgo, planOf, useBegin } from './parts'
+import { AddRow, Sortable, StepBox, SupersetLink, TitleField, daysAgo, planOf, useBegin, workoutObject } from './parts'
 
 /** the most sets an exercise can have in a workout */
 const MOST_SETS = 10
@@ -46,7 +46,7 @@ export function RoutineScreen() {
   const plan = useMemo(() => (r ? planOf(w, r.items) : []), [w, r])
   if (!r) {
     return (
-      <Screen title="Workout" back>
+      <Screen hue="lift" back title="Workout">
         <Empty title="Not found" />
       </Screen>
     )
@@ -67,99 +67,92 @@ export function RoutineScreen() {
   const since = last ? differenceInCalendarDays(w.now, parseISO(last.start)) : undefined
   const total = r.items.reduce((a, it) => a + it.sets, 0)
   const programmes = w.programmes.filter((p) => p.routineIds.includes(r.id)).map((p) => p.name)
+  const nameOf = (it?: RoutineItem) => (it && w.exerciseById.get(it.exerciseId)?.name) || 'Exercise'
 
   return (
-    <Screen title={r.name || 'Workout'} back bare>
-      <div className="label">{[focusOf(r, w.exerciseById), daysAgo(since)].filter(Boolean).join(' · ')}</div>
-      <TitleField value={r.name} onChange={(name) => save({ ...latest(), name })} label="Workout" fresh={params.get('new') === '1'} />
-
-      <section className="tile mt-4 pb-1 pt-1.5">
-        {r.items.length > 0 && (
-          <div className="flex justify-end pr-10 pt-1">
-            <span className="label w-[108px] text-center">Sets</span>
-          </div>
-        )}
-        <Sortable
-          items={r.items}
-          keyOf={(_, i) => keys[i]}
-          label={(it) => w.exerciseById.get(it.exerciseId)?.name ?? 'exercise'}
-          onOrder={(items) => save({ ...latest(), items: tidySupersets(items) })}
-          row={(it, at, handle) => {
-            const i = at.index
-            const ex = w.exerciseById.get(it.exerciseId)
-            const t = plan[i]
-            const name = ex?.name ?? 'Exercise'
-            return (
-              <>
-                <div className="flex items-center gap-3 py-3.5">
-                  {handle}
-                  <Link to={`/lift/exercise/${it.exerciseId}`} className="press min-w-0 flex-1">
-                    <span className="block truncate text-[15px] font-bold leading-5">
-                      {tags[i] && <span className="mr-1.5 text-strength">{tags[i]}</span>}
-                      {name}
-                    </span>
-                    {ex && t && <span className="block truncate text-[12.5px] leading-[18px] text-fg-3">{targetText(ex, t)}</span>}
-                  </Link>
-                  <StepBox
-                    value={it.sets}
-                    less={`One set fewer of ${name}`}
-                    more={`One more set of ${name}`}
-                    onLess={it.sets > 1 ? () => setItems((items) => items.map((x, k) => (k === i ? { ...x, sets: x.sets - 1 } : x))) : undefined}
-                    onMore={it.sets < MOST_SETS ? () => setItems((items) => items.map((x, k) => (k === i ? { ...x, sets: x.sets + 1 } : x))) : undefined}
-                  />
-                  <button
-                    aria-label={`Take ${name} out`}
-                    onClick={() => setItems((items) => tidySupersets(items.filter((_, k) => k !== i)))}
-                    className="press -mr-1.5 grid h-9 w-7 shrink-0 place-items-center text-fg-3"
-                  >
-                    <X size={15} strokeWidth={2.2} />
-                  </button>
-                </div>
-                {/* the line to the next one, and on it the link that has the two done in turns */}
-                {!at.last && (
-                  <div className="relative h-px bg-ink-2">
-                    {!at.moving && (
-                      <SupersetLink
-                        linked={!!it.superset && it.superset === r.items[i + 1]?.superset}
-                        onToggle={() => setItems((items) => toggleSuperset(items, i, uid))}
-                        above={name}
-                        className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"
-                      />
-                    )}
-                  </div>
-                )}
-              </>
-            )
-          }}
-        />
-        <AddRow onClick={add} className={r.items.length ? 'border-t border-ink-2' : ''}>
-          Add exercise
-        </AddRow>
-      </section>
+    <Screen
+      hue="lift"
+      back
+      sub={focusOf(r, w.exerciseById)}
+      title={<TitleField value={r.name} onChange={(name) => save({ ...latest(), name })} label="Workout" fresh={params.get('new') === '1'} />}
+      object={workoutObject(w, r.id)}
+    >
+      <Sortable
+        items={r.items}
+        keyOf={(_, i) => keys[i]}
+        label={nameOf}
+        onOrder={(items) => save({ ...latest(), items: tidySupersets(items) })}
+        row={(it, at, handle) => {
+          const i = at.index
+          const ex = w.exerciseById.get(it.exerciseId)
+          const t = plan[i]
+          const name = nameOf(it)
+          const above = r.items[i - 1]
+          return (
+            <>
+              {/* on the line to the one above, the link that has the two done in turns */}
+              {above && !at.moving && (
+                <SupersetLink
+                  linked={!!above.superset && above.superset === it.superset}
+                  onToggle={() => setItems((items) => toggleSuperset(items, i - 1, uid))}
+                  above={nameOf(above)}
+                />
+              )}
+              <div className="wrow">
+                {handle}
+                <Link to={`/lift/exercise/${it.exerciseId}`} className="m">
+                  <b>
+                    {tags[i] && <i className="st">{tags[i]}</i>}
+                    {name}
+                  </b>
+                  {ex && t && <span>{targetText(ex, t)}</span>}
+                </Link>
+                <StepBox
+                  value={it.sets}
+                  less={`One set fewer of ${name}`}
+                  more={`One more set of ${name}`}
+                  onLess={it.sets > 1 ? () => setItems((items) => items.map((x, k) => (k === i ? { ...x, sets: x.sets - 1 } : x))) : undefined}
+                  onMore={it.sets < MOST_SETS ? () => setItems((items) => items.map((x, k) => (k === i ? { ...x, sets: x.sets + 1 } : x))) : undefined}
+                />
+                <button className="x" aria-label={`Take ${name} out`} onClick={() => setItems((items) => tidySupersets(items.filter((_, k) => k !== i)))}>
+                  <Glyph name="close" size={18} />
+                </button>
+              </div>
+            </>
+          )
+        }}
+      />
+      <Rows className={r.items.length ? 'lined' : ''}>
+        <AddRow onClick={add}>Add exercise</AddRow>
+      </Rows>
       {(total > 0 || programmes.length > 0) && (
-        <div className="flex justify-between gap-3 px-1 pt-2.5">
-          <span className="label">{total > 0 && `${total} sets`}</span>
-          {programmes.length > 0 && <span className="label truncate">In {programmes.join(', ')}</span>}
-        </div>
+        <p className="under l flex gap-3">
+          {total > 0 && (
+            <i className="flex-none not-italic">
+              {daysAgo(since)} · {total} {total === 1 ? 'set' : 'sets'}
+            </i>
+          )}
+          {programmes.length > 0 && <span className="min-w-0 flex-1 truncate text-right">In {programmes.join(', ')}</span>}
+        </p>
       )}
 
       {r.items.length > 0 && (
-        <button onClick={() => begin(r)} className="btn-primary mt-5 w-full">
-          {active ? 'Back to your workout' : 'Start workout'}
-        </button>
+        <Lit ctr className="gap" onClick={() => begin(r)}>
+          {active ? 'Back to the workout' : 'Start workout'}
+        </Lit>
       )}
       {mine && (
-        <button
+        <Quiet
+          bad={sure}
           onClick={() => {
             if (!sure) return setSure(true)
             remove(r.id)
             say(`${r.name || 'Workout'} deleted`)
             nav(-1)
           }}
-          className={`press mt-2 h-11 w-full rounded-full text-[14px] font-semibold ${sure ? 'bg-bad text-ink-0' : 'text-fg-3'}`}
         >
           {sure ? 'Tap again to delete it' : 'Delete workout'}
-        </button>
+        </Quiet>
       )}
     </Screen>
   )

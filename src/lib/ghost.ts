@@ -39,7 +39,7 @@ const AGREE = 0.15
 /** how far one run may get ahead of the other at the same place, beyond a steady drift: more is a detour (m) */
 const DETOUR_M = 150
 /** slower than this (m/s) is standing still: waiting for GPS, at a crossing. Ghosts race on moving time, so stops don't count */
-const MOVING = 0.8
+export const MOVING = 0.8
 /** ghosts raced at once, and courses offered for one run */
 const GHOSTS = 8
 const COURSES = 3
@@ -247,7 +247,7 @@ export interface Course {
 }
 
 /** How long a stretch of a run of `distance` metres has to be to count. */
-export const stretchNeeded = (distance: number) => Math.max(STRETCH_M, Math.min(MAX_NEEDED_M, distance * STRETCH_SHARE))
+const stretchNeeded = (distance: number) => Math.max(STRETCH_M, Math.min(MAX_NEEDED_M, distance * STRETCH_SHARE))
 
 /** Your earlier runs that share a stretch worth racing with this one, newest first. Worked out from the outlines on the summaries, so no stream has to load; runs without one (no GPS) aren't ghosts. */
 export function stretchesOf(a: Activity, activities: Activity[]): Stretch[] {

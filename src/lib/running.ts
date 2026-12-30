@@ -12,7 +12,7 @@
 // apart gives the engine trend: the pace you hold at an easy heart rate.
 
 import type { Activity, Profile, RunSummary, Stream } from '../data/types'
-import { pathOf, routeOf } from './ghost'
+import { MOVING, pathOf, routeOf } from './ghost'
 import { clamp, mean, median } from './math'
 
 /** bump when the run summary gains something, and sync adds it to the older ones from the stored stream: 2 is the outline ghosts are matched by, 3 the best times over set distances */
@@ -25,8 +25,6 @@ export const BEST_NAME = ['1 km', '5 km', '10 km', 'Half marathon', 'Marathon']
 /** Durations (s) of the best efforts kept for each run. */
 export const BEST_S = [60, 120, 180, 300, 420, 600, 900, 1200, 1800, 2700, 3600]
 
-/** below this (m/s) the watch is standing still */
-const MOVING = 0.8
 /** slower than this (m/s, about 8:45 /km) is walking, not running */
 const RUNNING = 1.9
 /** minutes skipped at the start of every run while heart rate catches up */

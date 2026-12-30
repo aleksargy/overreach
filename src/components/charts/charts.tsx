@@ -1,9 +1,10 @@
-import { useMemo, type ReactNode } from 'react'
+import { useCallback, useMemo } from 'react'
+import { splitPace } from '../../lib/format'
 import { zoneOf } from '../../lib/load'
-import { useMeasure, zoneColor } from './primitives'
-
-/** labels, only where they're needed: small, in the reading face */
-const TICK = 'font-mono text-[10.5px]'
+import { Drawn, type Draw } from '../light/Drawn'
+import { GLASS, INK, clamp, glass, out3, paceWidth, still, text, type GlassName } from '../light/engine'
+import { GUT, rodsOf, rowOf, slidTo } from '../light/rods'
+import { Glow, Orb, useChart, zoneColor } from './primitives'
 
 function downsample(xs: number[], n: number): number[] {
   if (xs.length <= n) return xs
@@ -39,28 +40,26 @@ interface StreamProps {
   kind: 'hr' | 'pace' | 'alt' | 'power' | 'speed'
   bounds?: number[]
   format?: (v: number) => string
-  markers?: { min: number; label: string }[]
 }
 
-export function StreamChart({ values, dt, height = 150, kind, bounds, format = (v) => v.toFixed(0), markers }: StreamProps) {
-  const [ref, w] = useMeasure<HTMLDivElement>()
+/** A reading through a session as a line of light: heart rate in its zones' colours, the climb with its glow under it. */
+export function StreamChart({ values, dt, height = 150, kind, bounds, format = (v) => v.toFixed(0) }: StreamProps) {
+  const { ref, w, cls } = useChart()
   const geo = useMemo(() => {
     if (!w || values.length < 2) return null
     // a heart rate of 0 is the strap or watch dropping out, not a reading
     const ys = downsample(kind === 'hr' ? values.map((v) => (v > 0 ? v : NaN)) : values, Math.min(420, Math.max(60, Math.floor(w / 1.2))))
     const fin = ys.filter(Number.isFinite)
+    if (fin.length < 2) return null
     let lo = Math.min(...fin)
     let hi = Math.max(...fin)
-    if (kind === 'pace') {
-      lo = Math.max(lo, Math.min(...fin) * 0.98)
-    }
     const span = hi - lo || 1
     lo -= span * 0.08
     hi += span * 0.08
-    const top = 10
-    const bottom = height - 22
-    const left = 0
-    const right = w - 34
+    const top = 12
+    const bottom = height - 26
+    const left = 6
+    const right = w - 48
     const X = (i: number) => left + (i / (ys.length - 1)) * (right - left)
     const Y = (v: number) => (kind === 'pace' ? top + ((v - lo) / (hi - lo)) * (bottom - top) : bottom - ((v - lo) / (hi - lo)) * (bottom - top))
     // a gap in the recording (a paused watch, half-time) breaks the line rather than diving to zero
@@ -100,49 +99,57 @@ export function StreamChart({ values, dt, height = 150, kind, bounds, format = (
             .map((b, i) => ({ z: i + 1, y: Y(b) }))
             .filter((g) => g.y > top && g.y < bottom)
         : []
-    const mk = (markers ?? []).map((m) => ({ ...m, x: left + (m.min / totalMin) * (right - left) }))
-    return { d, area, segs, ticks, guides, lo, hi, top, bottom, right, mk, Y }
-  }, [values, dt, w, height, kind, bounds, markers])
+    const end = filled.length ? filled[filled.length - 1][filled[filled.length - 1].length - 1] : null
+    const endZ = kind === 'hr' && bounds ? zoneOf(fin[fin.length - 1], bounds) : -1
+    return { d, area, segs, ticks, guides, lo, hi, top, bottom, left, right, end, endZ }
+  }, [values, dt, w, height, kind, bounds])
 
-  const stroke = kind === 'alt' ? 'rgb(var(--fg-3))' : 'rgb(var(--fg))'
+  const color = kind === 'alt' ? 'rgb(var(--fg-2))' : 'var(--c)'
   return (
-    <div ref={ref} className="w-full" style={{ height }}>
+    <div ref={ref} className={cls} style={{ height }}>
       {geo && (
-        <svg width={w} height={height} className="block overflow-visible">
-          {kind === 'alt' && <path d={geo.area} fill="rgb(var(--fg) / 0.07)" />}
+        <svg width={w} height={height} className="block overflow-visible" aria-hidden="true">
+          {kind === 'alt' && (
+            <>
+              <defs>
+                <linearGradient id="alt-fill" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stopColor="rgb(var(--fg-2))" stopOpacity={0.3} />
+                  <stop offset="1" stopColor="rgb(var(--fg-2))" stopOpacity={0} />
+                </linearGradient>
+              </defs>
+              <path d={geo.area} fill="url(#alt-fill)" />
+            </>
+          )}
           {geo.guides.map((g) => (
             <g key={g.z}>
-              <line x1={0} x2={geo.right} y1={g.y} y2={g.y} stroke={zoneColor(g.z, 0.35)} strokeDasharray="2 5" strokeLinecap="round" />
-              {g.y > geo.top + 16 && g.y < geo.bottom - 16 && (
-                <text x={geo.right + 5} y={g.y + 3.5} className={`fill-fg-4 ${TICK}`}>
+              <line x1={geo.left} x2={geo.right} y1={g.y} y2={g.y} stroke="rgb(255 255 255 / 0.12)" strokeDasharray="2 5" />
+              {g.y > geo.top + 18 && g.y < geo.bottom - 18 && (
+                <text x={geo.right + 8} y={g.y + 4.5}>
                   Z{g.z + 1}
                 </text>
               )}
             </g>
           ))}
           {geo.segs.length ? (
-            geo.segs.map((s, i) => <path key={i} d={s.d} fill="none" stroke={zoneColor(s.z)} strokeWidth={1.6} strokeLinejoin="round" strokeLinecap="round" />)
+            <>
+              <path d={geo.d} fill="none" stroke="var(--c)" strokeOpacity={0.14} strokeWidth={7} strokeLinejoin="round" strokeLinecap="round" />
+              {geo.segs.map((s, i) => (
+                <path key={i} d={s.d} fill="none" stroke={zoneColor(s.z)} strokeWidth={1.6} strokeLinejoin="round" strokeLinecap="round" />
+              ))}
+            </>
           ) : (
-            <path d={geo.d} fill="none" stroke={stroke} strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" />
+            <Glow d={geo.d} color={color} width={1.5} />
           )}
-          {geo.mk.map((m, i) => (
-            <g key={i}>
-              <line x1={m.x} x2={m.x} y1={geo.top - 4} y2={geo.bottom} stroke="rgb(var(--bad))" strokeDasharray="3 3" />
-              <text x={m.x + 4} y={geo.top + 4} className={`fill-bad ${TICK} font-medium`}>
-                {m.label}
-              </text>
-            </g>
-          ))}
-          <line x1={0} x2={geo.right} y1={geo.bottom} y2={geo.bottom} stroke="rgb(var(--fg) / 0.16)" />
+          {geo.end && <Orb x={geo.end[0]} y={geo.end[1]} r={8} color={geo.endZ >= 0 ? zoneColor(geo.endZ) : color} />}
           {geo.ticks.map((t) => (
-            <text key={t.m} x={t.x} y={height - 5} textAnchor="middle" className={`fill-fg-4 ${TICK}`}>
+            <text key={t.m} x={t.x} y={height - 5} textAnchor="middle">
               {t.m}′
             </text>
           ))}
-          <text x={geo.right + 5} y={geo.top + 6} className={`fill-fg-3 ${TICK}`}>
+          <text x={geo.right + 8} y={geo.top + 5}>
             {format(kind === 'pace' ? geo.lo : geo.hi)}
           </text>
-          <text x={geo.right + 5} y={geo.bottom} className={`fill-fg-3 ${TICK}`}>
+          <text x={geo.right + 8} y={geo.bottom + 4}>
             {format(kind === 'pace' ? geo.hi : geo.lo)}
           </text>
         </svg>
@@ -154,107 +161,91 @@ export function StreamChart({ values, dt, height = 150, kind, bounds, format = (
 interface BarsProps {
   values: number[]
   labels?: (string | null)[]
-  colors?: string[]
+  /** the glass each rod is made of; one for all, or one each */
+  glass?: GlassName | GlassName[]
   height?: number
-  /** the bar that's filled in: this week, today */
+  /** the rod that's lit brightest: the fastest split, this week */
   highlight?: number
-  /** a dashed line across at your usual value */
-  usual?: number
-  /** a line down before one of the bars, with a word on it */
-  marker?: { index: number; label: string }
-  valueLabels?: boolean
-  format?: (v: number) => string
+  /** a value over each rod that has one */
+  valueLabels?: (string | null)[]
+  /** how wide the widest of those is, in a row where they have to keep apart: one too long for the screen slides, and opens on the highlight */
+  valueWidth?: number
+  /** what a rod with nothing lit stands for, when not 0: splits are told apart from the slowest down */
+  min?: number
+  /** what a rod lit to its top stands for, when not the highest value shown: a rating is read on one scale from game to game */
+  max?: number
 }
 
-/** Capsule bars, faint in their colour, with the one that matters solid. */
-export function Bars({ values, labels, colors, height = 120, highlight, usual, marker, valueLabels, format = (v) => v.toFixed(0) }: BarsProps) {
-  const [ref, w] = useMeasure<HTMLDivElement>()
-  const max = Math.max(...values, usual ?? 0, 1)
-  const labelH = labels ? 19 : 0
-  const topH = valueLabels ? 16 : 4
-  const plot = height - labelH - topH
+/** Rods of glass in a row, each lit as far as its value. */
+export function Bars({ values, labels, glass: made = 'cyan', height = 120, highlight, valueLabels, valueWidth, min = 0, max }: BarsProps) {
   const n = values.length
-  const slot = w ? w / n : 0
-  const bw = Math.max(3, Math.min(slot * 0.66, 22))
-  const cx = (i: number) => i * slot + slot / 2
-  const base = topH + plot
+  const draw = useCallback<Draw>(
+    (g, w, h, e, at) => {
+      if (!n) return
+      const hi = Math.max(max ?? Math.max(...values), min + 1e-9)
+      const lit = values.map((v, i) => clamp((v - min) / (hi - min || 1)) * (still() ? 1 : out3(e * 1.7 - (i / n) * 0.7)))
+      const rods = rodsOf(lit, { w, h, over: valueLabels ? 26 : 12, under: labels ? 34 : 10 }, valueWidth, at)
+      for (const r of rods) {
+        const on = r.i === highlight
+        const name = Array.isArray(made) ? (made[r.i] ?? 'cyan') : made
+        glass(g, r.full, { ...GLASS[name], k: on ? 1.4 : 0.8, core: values[r.i] > min ? r.core : null, heat: on ? 1.25 : 1, plain: !valueWidth && n > 12 })
+      }
+      for (const r of rods) {
+        const on = r.i === highlight
+        const under = labels?.[r.i]
+        const over = valueLabels?.[r.i]
+        if (under) text(g, under, r.foot[0], r.foot[1] + 22, { a: 'center', s: 13, c: on ? INK.lit : INK.quiet })
+        if (over && e >= 1) text(g, over, r.top[0], r.top[1] - 9, { a: 'center', s: 13, w: on ? 700 : 600, c: on ? INK.lit : INK.fg2 })
+      }
+    },
+    [values, n, labels, made, highlight, valueLabels, valueWidth, min, max],
+  )
+  const slide = (w: number) => ({ by: rowOf(n, w - 2 * GUT, valueWidth).slide, to: slidTo(highlight ?? 0, n, w, valueWidth!) })
+  return <Drawn draw={draw} height={height} slide={valueWidth ? slide : undefined} />
+}
+
+/** A run's splits as rods, each with its pace over it and lit further the faster it was, the fastest brightest. `speeds` are in metres a second. */
+export function SplitBars({ speeds, labels, height }: { speeds: number[]; labels: (string | null)[]; height: number }) {
+  const paces = speeds.map(splitPace)
+  const slowest = 1000 / Math.min(...speeds)
   return (
-    <div ref={ref} style={{ height }} className="w-full">
-      {w > 0 && (
-        <svg width={w} height={height} className="block overflow-visible">
-          {values.map((v, i) => {
-            const bh = v > 0 ? Math.max(3, (v / max) * plot) : 0
-            const on = i === highlight
-            const color = colors?.[i]
-            return (
-              <g key={i}>
-                {bh > 0 ? (
-                  <rect
-                    x={cx(i) - bw / 2}
-                    y={base - bh}
-                    width={bw}
-                    height={bh}
-                    rx={Math.min(5, bw / 2, bh / 2)}
-                    fill={color ?? (on ? 'rgb(var(--fg))' : 'rgb(var(--fg) / 0.2)')}
-                    fillOpacity={color ? 0.85 : 1}
-                  />
-                ) : (
-                  <rect x={cx(i) - bw / 2} y={base - 3} width={bw} height={3} rx={1.5} fill="rgb(var(--fg) / 0.1)" />
-                )}
-                {valueLabels && v > 0 && (
-                  <text x={cx(i)} y={base - bh - 5} textAnchor="middle" className={`fill-fg-3 ${TICK}`}>
-                    {format(v)}
-                  </text>
-                )}
-                {labels?.[i] && (
-                  <text x={cx(i)} y={height - 3} textAnchor="middle" className={`${TICK} ${on ? 'fill-fg-2' : 'fill-fg-4'}`}>
-                    {labels[i]}
-                  </text>
-                )}
-              </g>
-            )
-          })}
-          {marker && (
-            <g>
-              <line x1={marker.index * slot} x2={marker.index * slot} y1={0} y2={base} stroke="rgb(var(--bad))" strokeDasharray="3 3" />
-              <text x={marker.index * slot + 4} y={8} className={`fill-bad ${TICK} font-medium`}>
-                {marker.label}
-              </text>
-            </g>
-          )}
-          {usual !== undefined && usual > 0 && (
-            <line x1={0} x2={w} y1={base - (usual / max) * plot} y2={base - (usual / max) * plot} stroke="rgb(var(--line-2))" strokeDasharray="4 4" strokeWidth={1.5} />
-          )}
-        </svg>
-      )}
-    </div>
+    <Bars
+      values={speeds}
+      labels={labels}
+      height={height}
+      highlight={speeds.indexOf(Math.max(...speeds))}
+      valueLabels={paces}
+      valueWidth={Math.max(...paces.map((p) => (p ? paceWidth(p) : 0)))}
+      // the slowest split still has something lit: the rods are told apart from 40 s a km slower than it
+      min={1000 / (slowest + 40)}
+    />
   )
 }
 
 interface TrendProps {
   points: { t: number; v: number }[]
+  /** the line, when it isn't through the readings themselves: they're then faint dots under it */
   avg?: { t: number; v: number }[]
-  band?: [number, number]
   height?: number
+  /** a quieter line with a smaller light: a second chart on a screen */
+  thin?: boolean
   xLabel?: (t: number) => string
-  color?: string
-  /** smallest range the y axis shows, so a flat series doesn't fill the chart with noise and repeat its labels */
+  /** smallest range the y axis shows, so a flat series doesn't fill the chart with noise */
   minSpan?: number
   /** somewhere the line is meant to get to: a ring ahead of it, a dotted line to it and what it is beside it */
   goal?: { t: number; v: number; label: string }
-  children?: ReactNode
 }
 
 /** with a goal ahead, the least of a trend chart's width that what's been done so far keeps */
 const PAST_SHARE = 0.4
 
-/** Raw readings as dots, the rolling average as the line that matters; a goal ahead of it stretches the chart on to its day. */
-export function TrendChart({ points, avg, band, height = 170, xLabel, color = 'rgb(var(--fg))', minSpan = 0, goal }: TrendProps) {
-  const [ref, w] = useMeasure<HTMLDivElement>()
+/** Readings over time as a line of light ending in the latest; with an average, that's the line and the readings are faint dots. A goal ahead stretches the chart on to its day. */
+export function TrendChart({ points, avg, height = 170, thin, xLabel, minSpan = 0, goal }: TrendProps) {
+  const { ref, w, cls } = useChart()
   const geo = useMemo(() => {
     if (!w || points.length < 2) return null
     const ts = points.map((p) => p.t)
-    const vs = [...points.map((p) => p.v), ...(band ?? []), ...(goal ? [goal.v] : [])]
+    const vs = [...points.map((p) => p.v), ...(goal ? [goal.v] : [])]
     const t0 = Math.min(...ts)
     const t1 = Math.max(...ts, goal?.t ?? 0)
     let lo = Math.min(...vs)
@@ -267,60 +258,58 @@ export function TrendChart({ points, avg, band, height = 170, xLabel, color = 'r
     const pad = (hi - lo) * 0.12 || 1
     lo -= pad
     hi += pad
-    const left = 0
-    const right = w - 6
-    const top = 8
-    const bottom = height - 20
+    const left = 6
+    const right = w - 12
+    const top = goal ? 30 : 14
+    const bottom = height - 26
     // time runs evenly, except on to a goal a long way off: what's been done keeps two fifths of the width at least,
     // and the stretch still to go is drawn shorter than its days
     const done = Math.max(...ts)
     const share = goal && goal.t > done ? Math.max(PAST_SHARE, (done - t0) / (goal.t - t0)) : 1
     const X = (t: number) => left + (right - left) * (t <= done || share === 1 ? ((t - t0) / (done - t0 || 1)) * share : share + ((t - done) / (t1 - done)) * (1 - share))
     const Y = (v: number) => bottom - ((v - lo) / (hi - lo)) * (bottom - top)
-    const line = (avg ?? []).map((p, i) => `${i ? 'L' : 'M'}${X(p.t).toFixed(1)},${Y(p.v).toFixed(1)}`).join('')
-    const last = avg?.length ? avg[avg.length - 1] : points[points.length - 1]
-    return { X, Y, line, last, t0, t1, lo, hi, right, top, bottom }
-  }, [points, avg, band, w, height, minSpan, goal])
+    const through = avg?.length ? avg : points
+    const line = through.map((p, i) => `${i ? 'L' : 'M'}${X(p.t).toFixed(1)},${Y(p.v).toFixed(1)}`).join('')
+    const last = through[through.length - 1]
+    return { X, Y, line, last, t0, t1, left, right }
+  }, [points, avg, w, height, minSpan, goal])
 
   return (
-    <div ref={ref} className="w-full" style={{ height }}>
+    <div ref={ref} className={cls} style={{ height }}>
       {geo && (
-        <svg width={w} height={height} className="block overflow-visible">
-          {band && <rect x={0} width={geo.right} y={geo.Y(band[1])} height={geo.Y(band[0]) - geo.Y(band[1])} rx={4} fill="rgb(var(--fg) / 0.06)" />}
-          {/* each reading is a small dot, faint in the line's colour */}
-          {points.map((p, i) => (
-            <circle key={i} cx={geo.X(p.t)} cy={geo.Y(p.v)} r={1.5} fill={color} fillOpacity={0.4} />
-          ))}
-          {geo.line && <path d={geo.line} fill="none" stroke={color} strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" />}
+        <svg width={w} height={height} className="block overflow-visible" aria-hidden="true">
+          {/* under an average each reading is a small dot, faint in the line's colour */}
+          {avg?.length ? points.map((p, i) => <circle key={i} cx={geo.X(p.t)} cy={geo.Y(p.v)} r={1.6} fill="var(--c)" fillOpacity={0.42} />) : null}
+          <Glow d={geo.line} width={thin ? 1.5 : 2} />
           {goal && (
             <>
               <path
                 d={`M${geo.X(geo.last.t).toFixed(1)},${geo.Y(geo.last.v).toFixed(1)}L${geo.X(goal.t).toFixed(1)},${geo.Y(goal.v).toFixed(1)}`}
                 fill="none"
-                stroke="rgb(var(--line-2))"
-                strokeWidth={2}
+                stroke="rgb(var(--new) / 0.8)"
+                strokeWidth={1.4}
                 strokeLinecap="round"
-                strokeDasharray="0.1 7"
+                strokeDasharray="1.5 4.5"
               />
-              <circle cx={geo.X(goal.t)} cy={geo.Y(goal.v)} r={5} fill="rgb(var(--ink-1))" stroke={color} strokeWidth={2.5} />
-              <text x={geo.X(goal.t) - 12} y={geo.Y(goal.v) + 4.5} textAnchor="end" className="num fill-fg text-[13px]">
+              <circle cx={geo.X(goal.t)} cy={geo.Y(goal.v)} r={5} fill="none" stroke="rgb(var(--new))" strokeWidth={1.4} />
+              <text x={geo.X(goal.t) + 4} y={geo.Y(goal.v) - 12} textAnchor="end" style={{ fill: 'rgb(var(--new))' }}>
                 {goal.label}
               </text>
             </>
           )}
-          <circle cx={geo.X(geo.last.t)} cy={geo.Y(geo.last.v)} r={5} fill="rgb(var(--fg))" />
+          <Orb x={geo.X(geo.last.t)} y={geo.Y(geo.last.v)} r={thin ? 8 : 11} />
           {xLabel && (
             <>
-              <text x={0} y={height - 4} className={`fill-fg-4 ${TICK}`}>
+              <text x={geo.left} y={height - 5}>
                 {xLabel(geo.t0)}
               </text>
               {/* with a goal ahead, the latest reading's day sits under it, when there's room between the other two */}
-              {goal && geo.X(geo.last.t) > 80 && geo.X(geo.last.t) < geo.right - 80 && (
-                <text x={geo.X(geo.last.t)} y={height - 4} textAnchor="middle" className={`fill-fg-4 ${TICK}`}>
+              {goal && geo.X(geo.last.t) > 90 && geo.X(geo.last.t) < geo.right - 90 && (
+                <text x={geo.X(geo.last.t)} y={height - 5} textAnchor="middle">
                   {xLabel(geo.last.t)}
                 </text>
               )}
-              <text x={geo.right} y={height - 4} textAnchor="end" className={`fill-fg-4 ${TICK}`}>
+              <text x={geo.right} y={height - 5} textAnchor="end">
                 {xLabel(geo.t1)}
               </text>
             </>

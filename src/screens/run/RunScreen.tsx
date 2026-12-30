@@ -1,17 +1,19 @@
-import { addWeeks, format, parseISO, startOfISOWeek } from 'date-fns'
-import { ChevronRight } from 'lucide-react'
-import { useMemo } from 'react'
+import { addDays, addWeeks, format, parseISO, startOfISOWeek } from 'date-fns'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { ActivityList } from '../../components/ActivityRow'
 import { RunMapDrawing } from '../../components/charts/RunMap'
-import { Sparkline } from '../../components/charts/primitives'
+import { TrendChart } from '../../components/charts/charts'
+import { Obj } from '../../components/light/Obj'
+import { Ring } from '../../components/light/Ring'
+import { CLOCK, clockSpots, drawClock, type ClockWeek } from '../../components/light/rings'
 import { Screen } from '../../components/ui/Screen'
-import { StandoutLine } from '../../components/ui/Standout'
-import { Empty, SampleBadge, Section } from '../../components/ui/bits'
-import { useFog, type Vienna } from '../../data/fog'
+import { StandoutRow } from '../../components/ui/Standout'
+import { Ticker } from '../../components/ui/Ticker'
+import { Cap, Nums, Row, Rows, SampleBadge, Section, Tag } from '../../components/ui/bits'
 import type { Activity, Race } from '../../data/types'
 import { useRunModel, useWorld } from '../../data/world'
-import { clock, fmt, km, pace, thousands } from '../../lib/format'
+import { clock, fmt, km, pace } from '../../lib/format'
 import { mean } from '../../lib/math'
 import { daysTo, formatGoal, goalPaceS, raceName, racesIn } from '../../lib/race'
 import { runMapOf } from '../../lib/routes'
@@ -21,60 +23,67 @@ import type { Standout } from '../../lib/standout'
 const WEEKS = 12
 const DAY = 86_400_000
 
-/** Running, kept small: the week, whether you're getting fitter, and your best times. */
+interface Week {
+  start: Date
+  km: number
+  runs: number
+}
+
+/** Running, kept small: twelve weeks round the shoe, whether you're getting fitter, your best times and where you run. */
 export function RunScreen() {
   const w = useWorld()
   const m = useRunModel(w)
   const runs = useMemo(() => w.activities.filter((a) => a.sport === 'run'), [w])
-  const vienna = useFog(w.activities)
-  const weeks = useMemo(() => {
+  const weeks = useMemo<Week[]>(() => {
     const first = addWeeks(startOfISOWeek(w.now), -(WEEKS - 1))
     return Array.from({ length: WEEKS }, (_, i) => {
       const start = addWeeks(first, i)
       const end = addWeeks(start, 1)
-      return { start, km: runs.filter((a) => parseISO(a.start) >= start && parseISO(a.start) < end).reduce((s, a) => s + (a.distanceM ?? 0), 0) / 1000 }
+      const inWeek = runs.filter((a) => parseISO(a.start) >= start && parseISO(a.start) < end)
+      return { start, km: inWeek.reduce((s, a) => s + (a.distanceM ?? 0), 0) / 1000, runs: inWeek.length }
     })
   }, [w, runs])
+  const [pick, setPick] = useState(WEEKS - 1)
   const race = w.profile.race
   const left = race?.date ? daysTo(race, w.now) : undefined
   // for a month after race day the result leads
   const raced = race && left !== undefined && left < 0 && left >= -30 ? racesIn(w.activities, race).find((x) => x.start.slice(0, 10) === race.date) : undefined
   const news = w.news.run && (!raced || Date.parse(raced.start) !== w.news.run.t) ? w.news.run : undefined
-  // the runs the bars cover, since the month they start in
+  // the runs the ring covers, since the month they start in
   const recent = runs.filter((a) => parseISO(a.start) >= weeks[0].start)
   const since = recent.length ? parseISO(recent[recent.length - 1].start) : undefined
+  // a long run that's news opens that run
+  const longRun = news?.key === 'long' ? runs.find((a) => Date.parse(a.start) === news.t) : undefined
 
   return (
     <Screen
+      hue="run"
       title="Run"
-      kicker={
-        <span className="flex items-center gap-2">
+      sub={
+        <>
           {since ? `${recent.length} ${recent.length === 1 ? 'run' : 'runs'} since ${format(since, 'MMMM')}` : runs.length ? `${runs.length} runs` : 'From your watch'}
           {w.mode === 'sample' && <SampleBadge />}
-        </span>
+        </>
       }
     >
+      <Clock weeks={weeks} pick={pick} onPick={setPick} />
       {runs.length === 0 ? (
-        <Empty title="No runs yet" />
+        <p className="none">No runs yet</p>
       ) : (
         <>
+          {news && (news.key === 'week' || news.key === 'long') && (
+            <Rows>
+              <StandoutRow s={news} to={longRun && `/activity/${longRun.id}`} />
+            </Rows>
+          )}
           {race && left !== undefined && left >= 0 && <RaceAhead race={race} days={left} />}
           {race && raced && <RaceDone race={race} a={raced} />}
-          <Week weeks={weeks} news={news?.key === 'week' ? news : undefined} />
-          {news && news.key === 'long' && <StandoutLine s={news} className="mt-2.5" />}
           {m?.engineNow && <Fitness m={m} />}
           <Bests runs={runs} news={news?.key.startsWith('best-') ? news : undefined} />
-          <Where runs={runs} vienna={vienna} />
+          <Where runs={runs} />
           <Races />
-          <Section
-            title="Recent"
-            action={
-              <Link to="/feed?sport=run" className="link">
-                All runs <ChevronRight size={14} strokeWidth={2.2} />
-              </Link>
-            }
-          >
-            <ActivityList items={runs.slice(0, 5)} matchFor={() => undefined} />
+          <Section title="Recent" right={<Link to="/feed?sport=run">All runs</Link>}>
+            <ActivityList items={runs.slice(0, 5)} w={w} />
           </Section>
         </>
       )}
@@ -82,42 +91,59 @@ export function RunScreen() {
   )
 }
 
-/** This week's distance, against your usual week and the twelve weeks behind it, with the biggest solid. */
-function Week({ weeks, news }: { weeks: { start: Date; km: number }[]; news?: Standout }) {
-  const now = weeks[WEEKS - 1]
+/**
+ * Twelve weeks on a clock face round the shoe, a rod a week lit as far as its distance, this week at twelve o'clock;
+ * a dotted circle across them is your usual week. A tap on a week picks it, and what's under the ring is that week.
+ */
+function Clock({ weeks, pick, onPick }: { weeks: Week[]; pick: number; onPick: (i: number) => void }) {
   const usual = mean(weeks.slice(0, -1).map((x) => x.km))
-  const max = Math.max(...weeks.map((x) => x.km), 1)
-  const top = weeks.reduce((b, x, i) => (x.km > weeks[b].km ? i : b), 0)
+  const top = Math.max(...weeks.map((x) => x.km), usual, 1)
+  const spots = useMemo(() => clockSpots(WEEKS), [])
+  const rods = useMemo<ClockWeek[]>(
+    () =>
+      weeks.map((x) => {
+        // the week a month starts in carries the month's name; the others the day they began
+        const month = x.start.getDate() <= 7
+        return { km: x.km, label: format(x.start, month ? 'MMM' : 'd'), month }
+      }),
+    [weeks],
+  )
+  const wk = weeks[pick]
+  const range = (x: Week) => `${format(x.start, 'd MMM')} – ${format(addDays(x.start, 6), 'd MMM')}`
   return (
-    <section className="hero flex flex-col gap-2.5 bg-run-tint">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-[13px] font-bold text-run-label">This week</h2>
-        {usual >= 1 && <span className="pill [--p:var(--run-label)]">Usually {usual.toFixed(0)} km</span>}
-      </div>
-      <div className="num-hero text-[64px] text-run-head">
-        {now.km ? now.km.toFixed(1) : '0'}
-        <span className="ml-1 font-sans text-[20px] font-semibold tracking-normal text-run-label">km</span>
-      </div>
-      {usual >= 1 && (
-        <div className="h-2 overflow-hidden rounded-full bg-run/[0.16]">
-          <div className="h-full rounded-full bg-run" style={{ width: `${Math.min(100, (now.km / usual) * 100)}%` }} />
-        </div>
-      )}
-      <div className="mt-1 flex h-10 items-end gap-1" role="img" aria-label="The last twelve weeks of running, this week last">
+    <>
+      <Ring height={CLOCK.h} draw={(g, _front, t) => drawClock(g, t, rods, usual >= 1 ? usual : 0, top, pick)} object={<Obj name="shoe" size={CLOCK.size} top={CLOCK.cy} />}>
         {weeks.map((x, i) => (
-          <div
-            key={x.start.toISOString()}
-            className={`min-w-0 flex-1 rounded-[5px] ${i === WEEKS - 1 ? 'bg-run-head' : i === top ? 'bg-run' : 'bg-run/[0.22]'}`}
-            style={{ height: `${Math.max(4, (x.km / max) * 40)}px` }}
+          <button
+            key={i}
+            className="hit"
+            style={{ left: spots[i][0], top: spots[i][1] }}
+            aria-label={`${i === WEEKS - 1 ? 'This week' : range(x)}, ${x.km.toFixed(1)} km`}
+            aria-pressed={i === pick}
+            onClick={() => onPick(i)}
           />
         ))}
-      </div>
-      {news && (
-        <span className="text-[13px] font-semibold text-run-head/80">
-          {news.value} was your biggest week {news.short.replace(/^Biggest /, '')}
-        </span>
+      </Ring>
+      {/* nothing to read under it until one of its weeks has a run */}
+      {weeks.some((x) => x.runs > 0) && (
+        <Cap
+          name={pick === WEEKS - 1 ? 'This week' : range(wk)}
+          value={<Ticker key={pick} value={wk.km} dp={1} duration={500} className="tabular-nums" />}
+          unit="km"
+          right={
+            <span className="r">
+              {wk.runs} {wk.runs === 1 ? 'run' : 'runs'}
+              {usual >= 1 && (
+                <>
+                  <br />
+                  usually {usual.toFixed(0)} km
+                </>
+              )}
+            </span>
+          }
+        />
       )}
-    </section>
+    </>
   )
 }
 
@@ -127,134 +153,113 @@ function Fitness({ m }: { m: RunModel }) {
   const change = now.change !== undefined ? Math.round(now.change) : undefined
   const steady = change === undefined || Math.abs(change) < 2
   const last = m.trend[m.trend.length - 1]?.t ?? 0
-  const line = m.trend.filter((x) => x.t >= last - 56 * DAY).map((x) => x.v)
+  const line = m.trend.filter((x) => x.t >= last - 56 * DAY)
   return (
-    <Section title={`Fitness · pace at an easy ${m.refHr} bpm`}>
-      <div className="flex items-baseline gap-2.5">
-        <span className="num text-[40px] tracking-[-0.03em]">
-          {pace(now.v)}
-          <span className="unit text-[14px]">/km</span>
-        </span>
-        {change !== undefined && now.since && (
-          <span className={`pill ${steady ? '[--p:var(--fg-3)]' : change < 0 ? '[--p:var(--good)]' : '[--p:var(--bad)]'}`}>
-            {steady ? 'Steady' : `${Math.abs(change)} s ${change < 0 ? 'quicker' : 'slower'}`}
-          </span>
-        )}
-      </div>
-      {line.length > 2 && (
-        <div className="mt-2">
-          <Sparkline values={line} height={56} color="rgb(var(--run))" dotR={5} />
-        </div>
-      )}
+    <Section title="Fitness">
+      <Cap
+        size="sm"
+        value={pace(now.v)}
+        unit="/km"
+        under={`at an easy ${m.refHr} bpm`}
+        right={
+          change !== undefined && now.since ? (
+            <span className="r">
+              <Tag kind={steady ? 'q' : change < 0 ? 'c' : 'b'}>{steady ? 'Steady' : `${Math.abs(change)} s ${change < 0 ? 'quicker' : 'slower'}`}</Tag>
+            </span>
+          ) : undefined
+        }
+      />
+      {/* the chart never shows less than 20 s a km from top to bottom, so a steady pace reads as level */}
+      {line.length > 2 && <TrendChart points={line} height={110} minSpan={now.v * now.v * 0.02} xLabel={(t) => format(t, 'd MMM')} />}
     </Section>
   )
 }
 
 const SHORT_NAME = ['1 km', '5 km', '10 km', 'Half', 'Marathon']
 
-/** Your fastest time over each distance, inside any run, a small tile each. One set in the last month is new, in sage. */
+/** Your fastest time over each distance, inside any run. One set in the last month is new, in yellow; a tap opens its run. */
 function Bests({ runs, news }: { runs: Activity[]; news?: Standout }) {
   const w = useWorld()
   const list = useMemo(() => bestsOf(runs), [runs])
   if (!list.length) return null
   const fresh = (date: string) => w.now.getTime() - Date.parse(date) < 30 * DAY
   return (
-    <div className="mt-2.5 grid grid-cols-3 gap-2.5">
-      {list.map((b) => {
-        const isNew = fresh(b.date) || news?.key === `best-${b.k}`
-        return (
-          <Link key={b.k} to={`/activity/${b.id}`} title={BEST_NAME[b.k]} className={`press tile flex min-w-0 flex-col gap-1 p-3.5 ${isNew ? 'bg-football-tint' : ''}`}>
-            <span className={`truncate text-[12.5px] ${isNew ? 'font-bold text-football' : 'font-semibold text-fg-3'}`}>
-              {SHORT_NAME[b.k]}
-              {isNew ? ' · new' : ''}
-            </span>
-            <span className={`num tracking-[-0.02em] ${b.s >= 3600 ? 'text-[20px]' : 'text-[24px]'} ${isNew ? 'font-extrabold text-football-head' : ''}`}>{clock(b.s)}</span>
-            <span className={`text-[11.5px] ${isNew ? 'text-football-label' : 'text-fg-3'}`}>{fmt(b.date, 'd MMM')}</span>
-          </Link>
-        )
-      })}
-    </div>
+    <Section title="Bests">
+      <Nums
+        items={list.map((b) => ({
+          v: clock(b.s),
+          l: `${SHORT_NAME[b.k]} · ${fmt(b.date, 'd MMM')}`,
+          cls: fresh(b.date) || news?.key === `best-${b.k}` ? 'new' : '',
+          to: `/activity/${b.id}`,
+          label: BEST_NAME[b.k],
+        }))}
+      />
+    </Section>
   )
 }
 
 /**
  * Every run around where you usually run, drawn on one map: the streets you run most come out brightest. A tap opens
- * it full screen, to move about on and find the places run in away from home. Under it, once you've run in Vienna, how
- * much of it: the way into fog of war.
+ * it full screen, to move about on and find the places run in away from home.
  */
-function Where({ runs, vienna }: { runs: Activity[]; vienna?: Vienna | null }) {
+function Where({ runs }: { runs: Activity[] }) {
   const map = useMemo(() => runMapOf(runs), [runs])
-  if (!map && !vienna) return null
+  if (!map) return null
   return (
-    <Section
-      title="Where you run"
-      action={
-        map && (
-          <Link to="/run/map" className="link">
-            {`${map.runs} runs · ${map.km} km`} <ChevronRight size={14} strokeWidth={2.2} />
-          </Link>
-        )
-      }
-    >
-      {map && (
-        <Link to="/run/map" aria-label="Every run on a map" className="press block">
-          <RunMapDrawing map={map} />
-        </Link>
-      )}
-      {vienna && (
-        <Link to="/run/vienna" className={`press -mb-1 flex items-center gap-2 ${map ? 'mt-3 border-t border-ink-2 pt-3' : ''}`}>
-          <span className="t-name min-w-0 flex-1">Vienna</span>
-          <span className="meta">
-            {vienna.fog.districts.length} of {vienna.streets.districts.length} districts · {thousands(vienna.fog.streets)} {vienna.fog.streets === 1 ? 'street' : 'streets'}
-          </span>
-          <ChevronRight size={14} strokeWidth={2.2} className="text-fg-3" />
-        </Link>
-      )}
+    <Section title="Where you run" right={`${map.runs} runs · ${map.km} km`}>
+      <Link to="/run/map" aria-label="Every run on a map" className="tapc">
+        <RunMapDrawing map={map} />
+      </Link>
     </Section>
   )
 }
 
+/** Before race day: how long to go, and the goal with its pace. */
 function RaceAhead({ race, days }: { race: Race; days: number }) {
   const goalPace = goalPaceS(race)
+  // three weeks out and more it's counted in weeks
+  const weeks = days >= 21 ? Math.round(days / 7) : undefined
   return (
-    <section className="tile mb-2.5">
-      <div className="label">
-        {raceName(race.distanceM)} · {fmt(race.date, 'EEE d MMM')}
-      </div>
-      <div className="mt-3 flex items-baseline">
-        <span className="num-hero text-[58px]">{days}</span>
-        <span className="unit ml-2 text-[18px]">{days === 0 ? 'race day' : days === 1 ? 'day to go' : 'days to go'}</span>
-      </div>
-      {race.goalS && goalPace && (
-        <div className="mt-3 text-[14px] text-fg-2">
-          Goal {formatGoal(race.goalS)} · {clock(goalPace)} /km
-        </div>
-      )}
-    </section>
+    <Section title="Training for a race">
+      <Cap
+        name={`${raceName(race.distanceM)} · ${fmt(race.date, 'EEE d MMM')}`}
+        grey
+        value={days === 0 ? 'Race day' : (weeks ?? days)}
+        unit={days === 0 ? undefined : weeks ? 'weeks to go' : days === 1 ? 'day to go' : 'days to go'}
+        right={
+          race.goalS && goalPace ? (
+            <span className="r">
+              Goal {formatGoal(race.goalS)}
+              <br />
+              {clock(goalPace)} /km
+            </span>
+          ) : undefined
+        }
+      />
+    </Section>
   )
 }
 
-/** After race day, for a month: the result, and the way into the report. */
+/** After race day, for a month: the result, in yellow if it beat the goal, and the way into the report. */
 function RaceDone({ race, a }: { race: Race; a: Activity }) {
   const under = race.goalS !== undefined ? race.goalS - a.durationS : undefined
-  const time = <span className="num-hero text-[58px]">{clock(a.durationS)}</span>
   return (
-    <Link to={`/race/${a.id}`} className="press tile mb-2.5 block">
-      <div className="label mb-3">
-        {raceName(race.distanceM)} · {fmt(race.date, 'EEE d MMM')}
-      </div>
-      <div className={under !== undefined && under >= 0 ? 'text-football' : ''}>{time}</div>
-      <div className="mt-3 flex items-baseline justify-between gap-3">
-        {under !== undefined && (
-          <span className={`text-[14px] font-semibold ${under >= 0 ? 'text-good' : 'text-bad'}`}>
-            {under >= 0 ? `${clock(under)} inside your goal` : `${clock(-under)} over your goal`}
-          </span>
-        )}
-        <span className="link ml-auto">
-          Race report <ChevronRight size={14} strokeWidth={2.2} />
-        </span>
-      </div>
-    </Link>
+    <Section title="Race">
+      <Rows>
+        <Row
+          to={`/race/${a.id}`}
+          title={raceName(race.distanceM)}
+          sub={fmt(race.date, 'EEE d MMM')}
+          value={clock(a.durationS)}
+          valueClass={under !== undefined && under >= 0 ? 'new' : ''}
+          valueSub={
+            under !== undefined ? (
+              <i className={`not-italic ${under >= 0 ? 'good' : 'bad'}`}>{under >= 0 ? `${clock(under)} inside your goal` : `${clock(-under)} over your goal`}</i>
+            ) : undefined
+          }
+        />
+      </Rows>
+    </Section>
   )
 }
 
@@ -268,20 +273,11 @@ function Races() {
   if (!list.length) return null
   return (
     <Section title="Races">
-      <div className="list">
+      <Rows>
         {list.map((a) => (
-          <Link key={a.id} to={`/race/${a.id}`} className="flex items-center gap-3 py-3 transition-colors duration-150 active:bg-ink-2">
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[15px] font-bold leading-5">{a.name}</span>
-              <span className="meta block truncate">
-                {fmt(a.start, 'EEE d MMM')} · {km(a.distanceM, 1)} km
-              </span>
-            </span>
-            <span className="num text-[18px]">{clock(a.durationS)}</span>
-            <ChevronRight size={16} strokeWidth={2} className="text-fg-4" />
-          </Link>
+          <Row key={a.id} to={`/race/${a.id}`} title={a.name} sub={`${fmt(a.start, 'EEE d MMM')} · ${km(a.distanceM, 1)} km`} value={clock(a.durationS)} />
         ))}
-      </div>
+      </Rows>
     </Section>
   )
 }

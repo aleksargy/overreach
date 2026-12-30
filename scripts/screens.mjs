@@ -6,8 +6,8 @@
 //   npm run screens -- settings run      just those screens
 //   npm run screens -- --live            one mode (or --sample, --blank)
 //   npm run screens -- --race            with "Training for a race" on: a marathon two weeks out, goal 3:30
-//   npm run screens -- --vienna          live, with forty made-up runs from Praterstern in the data (tests/vienna-runs.json), so fog of war shows,
-//                                        and Vienna's streets under the runs on the run map (run-map-vienna, and run-map-streets nearer still)
+//   npm run screens -- --vienna          live, with forty made-up runs from Praterstern in the data (tests/vienna-runs.json), so Vienna's
+//                                        streets show under the runs on the run map (run-map-vienna, and run-map-streets nearer still)
 //   npm run screens -- --coast           live, with the fake's runs along a made-up seafront and the map service's coast for it, so the
 //                                        run map's coastline close in shows (run-map, and run-map-close nearer still)
 //   npm run screens -- --bar             the first screenful only, with the tab bar left in
@@ -15,7 +15,8 @@
 //   npm run screens -- --phone           as Alex's iPhone 16 Pro shows it, into screens/<mode>-phone: 402 × 874, a screenful
 //                                        with the tab bar, the status bar, the frost iOS puts under it and the home indicator
 // A stand-in keyboard comes up whenever a field has focus, the way iOS reports it: the visual viewport
-// ends where it starts (the …-typing and lift-search shots).
+// ends where it starts (the …-typing and lift-search shots). The start-up has played for the day, except in
+// the shot of it (boot), and a page shot whole is scrolled through first, since a chart draws when it's first on screen.
 // Writes screens/<mode>/<screen>.png. Needs Chromium once: npx playwright install chromium
 import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -51,7 +52,29 @@ const safari = args.includes('--webkit')
 const dirOf = (mode) => join('screens', [mode, safari && 'webkit', phone && 'phone'].filter(Boolean).join('-'))
 const only = args.filter((a) => !a.startsWith('--'))
 
+// the Run tab's latest run, in Recent: a best or a reading worth a look higher up the tab links to a run too
+const LATEST_RUN = 'section:has(> h2:has-text("Recent")) a[href^="/activity/"]'
+
 const SCREENS = [
+  // the start-up part way through: it plays once a day, so the day it last played is forgotten first
+  [
+    'boot',
+    {
+      from: '/',
+      async sheet(page) {
+        await page.evaluate(() => {
+          sessionStorage.setItem('boot-shot', '1')
+          localStorage.removeItem('overreach:boot')
+        })
+        await page.reload()
+        await page.locator('canvas.boot').waitFor({ timeout: 8000 })
+        await page.waitForTimeout(150)
+      },
+      async after(page) {
+        await page.evaluate(() => sessionStorage.removeItem('boot-shot'))
+      },
+    },
+  ],
   ['today', '/'],
   ['run', '/run'],
   ['football', '/football'],
@@ -62,7 +85,7 @@ const SCREENS = [
   // the first ones listed, found on their screens
   ['activity', { from: '/feed', link: 'a[href^="/activity/"]' }],
   // the latest run's page, where its ghosts are offered
-  ['run-activity', { from: '/run', link: 'a[href^="/activity/"]' }],
+  ['run-activity', { from: '/run', link: LATEST_RUN }],
   // every run on the map, full screen: as it opens on home, then zoomed out so the places away from home show
   [
     'run-map',
@@ -87,13 +110,10 @@ const SCREENS = [
         await page.waitForTimeout(1200)
         // out in one scroll to about Europe, where home and the week away both show: sent straight to the map, since
         // mobile WebKit has no wheel to drive and Chromium halves one at 2x
-        await page
-          .locator('canvas')
-          .first()
-          .evaluate((c) => {
-            const r = c.getBoundingClientRect()
-            c.dispatchEvent(new WheelEvent('wheel', { deltaY: 2700, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true }))
-          })
+        await page.locator(MAP).evaluate((c) => {
+          const r = c.getBoundingClientRect()
+          c.dispatchEvent(new WheelEvent('wheel', { deltaY: 2700, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true }))
+        })
         await page.waitForTimeout(600)
       },
     },
@@ -109,7 +129,7 @@ const SCREENS = [
         if (!coast || !(await map.count())) return false
         await map.click()
         await page.waitForTimeout(1200)
-        const canvas = page.locator('canvas').first()
+        const canvas = page.locator(MAP)
         const { width: W, height: H } = await canvas.boundingBox()
         const wheel = (deltaY, [x, y]) =>
           canvas.evaluate(
@@ -148,26 +168,27 @@ const SCREENS = [
           const { data, width, height } = c.getContext('2d').getImageData(0, 0, c.width, c.height)
           const k = c.width / c.getBoundingClientRect().width
           let [n, sx, sy] = [0, 0, 0]
+          // a run's light is cyan: a good deal more blue than red, where the map's own lines are nearly white
           for (let y = Math.round(height / 2 + 60 * k); y < height; y++)
             for (let x = 0; x < width; x++) {
               const i = (y * width + x) * 4
-              if (data[i + 2] - data[i] >= 8 && data[i + 2] > 60) [n, sx, sy] = [n + 1, sx + x, sy + y]
+              if (data[i + 3] > 24 && data[i + 2] - data[i] >= 55) [n, sx, sy] = [n + 1, sx + x, sy + y]
             }
           return n ? [sx / n / k, sy / n / k] : undefined
         })
         if (!sea) return false
         await wheel(-1000, sea)
         await page.waitForTimeout(800)
-        // the marina: where the coast's grey line juts furthest out to sea from either side of it, in the middle of that
+        // the marina: where the coast's pale line juts furthest out to sea from either side of it, in the middle of that
         const marina = await canvas.evaluate((c) => {
           const { data, width, height } = c.getContext('2d').getImageData(0, 0, c.width, c.height)
           const k = c.width / c.getBoundingClientRect().width
-          // the lowest grey pixel in each column: the coast, below the runs
+          // the lowest pixel of the map's own pale line in each column: the coast, below the runs
           const low = new Array(width).fill(-1)
           for (let x = 0; x < width; x++)
             for (let y = height - 1; y >= 0; y--) {
               const i = (y * width + x) * 4
-              if (data[i] > 50 && data[i] < 200 && Math.abs(data[i] - data[i + 1]) < 6 && Math.abs(data[i + 1] - data[i + 2]) < 6) {
+              if (data[i + 3] > 40 && Math.abs(data[i] - 205) < 14 && Math.abs(data[i + 1] - 228) < 14 && Math.abs(data[i + 2] - 245) < 14) {
                 low[x] = y
                 break
               }
@@ -203,34 +224,18 @@ const SCREENS = [
       async sheet(page) {
         if (!vienna || !(await awayOnMap(page, 3400))) return false
         // two zooms in, round the middle of them
-        await page
-          .locator('canvas')
-          .first()
-          .evaluate((c) => {
-            const r = c.getBoundingClientRect()
-            c.dispatchEvent(new WheelEvent('wheel', { deltaY: -630, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true }))
-          })
-        await page.waitForTimeout(900)
-      },
-    },
-  ],
-  // fog of war, once there are runs in Vienna (--vienna): the whole city, then the district run most
-  ['vienna', { from: '/run', link: 'a[href="/run/vienna"]' }],
-  [
-    'vienna-district',
-    {
-      from: '/run',
-      async sheet(page) {
-        const way = page.locator('a[href="/run/vienna"]').first()
-        if (!(await way.count())) return false
-        await way.click()
-        await page.waitForTimeout(1500)
-        await page.locator('button[aria-pressed]').first().click()
+        await page.locator(MAP).evaluate((c) => {
+          const r = c.getBoundingClientRect()
+          c.dispatchEvent(new WheelEvent('wheel', { deltaY: -630, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true }))
+        })
         await page.waitForTimeout(900)
       },
     },
   ],
   ['match', { from: '/football', link: 'a[href^="/match/"]' }],
+  // the player, once three games are rated, and his kit
+  ['player', { from: '/football', link: 'a[href="/football/player"]' }],
+  ['kit', { from: '/football', link: ['a[href="/football/player"]', 'a[href="/football/kit"]'] }],
   // the latest game played back for a few seconds, then paused: the dot and the trail behind it
   [
     'match-replay',
@@ -247,7 +252,7 @@ const SCREENS = [
         await play.click()
         await page.waitForTimeout(2500)
         await page.getByRole('button', { name: 'Pause', exact: true }).click()
-        await page.getByText('Replay', { exact: true }).evaluate((el) => el.closest('section')?.scrollIntoView({ block: 'center' }))
+        await page.locator('section:has(> h2:has-text("Replay"))').evaluate((el) => el.scrollIntoView({ block: 'center' }))
         await page.waitForTimeout(300)
       },
     },
@@ -261,8 +266,8 @@ const SCREENS = [
         for (const href of await page.locator('a[href^="/match/"]').evaluateAll((as) => as.map((a) => a.getAttribute('href')))) {
           await page.goto(base + href)
           await page.waitForTimeout(900)
-          if (await page.getByText(/^Fade \d+/).count()) {
-            await page.getByText('Intensity', { exact: true }).evaluate((el) => el.closest('section')?.scrollIntoView({ block: 'end' }))
+          if (await page.getByText(/^Faded from \d+/).count()) {
+            await page.locator('section:has(> h2:has-text("Intensity"))').evaluate((el) => el.scrollIntoView({ block: 'end' }))
             return true
           }
         }
@@ -272,7 +277,7 @@ const SCREENS = [
   ],
   ['race', { from: '/run', link: 'a[href^="/race/"]' }],
   // the latest run's ghosts, found from its page
-  ['ghost', { from: '/run', link: ['a[href^="/activity/"]', 'a[href^="/ghost/"]'] }],
+  ['ghost', { from: '/run', link: [LATEST_RUN, 'a[href^="/ghost/"]'] }],
   // the latest long run's: it shares its first 8 km with the 8 km runs, so there's a stretch to pick
   ['ghost-stretch', { from: '/feed', link: ['a[href^="/activity/"]:has-text("Long run")', 'a[href^="/ghost/"]'] }],
   // the same run on its next stretch, picked from the options above it
@@ -300,16 +305,13 @@ const SCREENS = [
       async sheet(page) {
         await page.getByRole('button', { name: 'Log a match' }).click()
         await page.waitForTimeout(500)
-        const add = page.getByRole('button', { name: 'Add', exact: true })
-        await add.first().click()
-        await page.keyboard.type('Won every header')
+        await page.getByLabel('Went well, in your own words').fill('Won every header')
         await page.keyboard.press('Enter')
-        await add.last().click()
-        await page.keyboard.type('Lost my man at corners')
+        await page.getByLabel('Went badly, in your own words').fill('Lost my man at corners')
         await page.keyboard.press('Enter')
-        await page.getByText('How it went').click()
-        await page.getByRole('button', { name: /^Won every header/ }).click()
-        await page.getByText('How it went').scrollIntoViewIfNeeded()
+        // a tap on a point makes it a big one, and takes the keyboard away
+        await page.getByRole('button', { name: 'Won every header: a big one' }).click()
+        await page.getByText('Went well', { exact: true }).scrollIntoViewIfNeeded()
       },
     },
   ],
@@ -340,7 +342,7 @@ const SCREENS = [
   ],
   // the workout up next, from the pencil on the Lift tab: changed where it's shown
   ['lift-workout', { from: '/lift', link: 'a[href^="/lift/workout/"]' }],
-  // the workout made above, from its chip and the pencil, its two exercises linked as a superset
+  // the workout made above, from its name under the ring and the pencil, its two exercises linked as a superset
   [
     'lift-edit',
     {
@@ -378,11 +380,12 @@ const SCREENS = [
       from: '/lift',
       async sheet(page) {
         await openWorkout(page)
-        await page.locator('[aria-label="Workout in progress"] h3 button').first().click()
-        await page.waitForTimeout(700)
+        await page.locator('[aria-label="Workout in progress"] button.exn').first().click()
+        // the page slides in, and then its chart draws in
+        await page.waitForTimeout(1600)
       },
       async after(page) {
-        await page.getByRole('button', { name: 'Back to your workout' }).click()
+        await page.getByRole('dialog', { name: 'Exercise' }).getByRole('button', { name: 'Back to the workout' }).click()
         await page.waitForTimeout(500)
       },
     },
@@ -394,7 +397,7 @@ const SCREENS = [
       from: '/lift',
       async sheet(page) {
         await openWorkout(page)
-        await page.getByRole('button', { name: 'Drop', exact: true }).first().click()
+        await page.getByRole('button', { name: 'Add a drop set' }).first().click()
         await page.waitForTimeout(200)
         const tick = page.getByRole('button', { name: 'Mark set done' })
         await tick.first().click()
@@ -423,7 +426,7 @@ const SCREENS = [
       from: '/lift',
       async sheet(page) {
         await openWorkout(page)
-        await page.getByRole('button', { name: 'Set', exact: true }).first().click()
+        await page.getByRole('button', { name: 'One more set' }).first().click()
         await page.waitForTimeout(200)
         await page.getByRole('button', { name: 'Finish', exact: true }).click()
         await page.waitForTimeout(500)
@@ -482,25 +485,23 @@ const SCREENS = [
       from: '/lift',
       full: true,
       async sheet(page) {
-        const tile = page.locator('a[href^="/lift/programme/"]').first()
-        if (!(await tile.count())) return false
-        await tile.click()
+        const row = page.locator('a[href^="/lift/programme/"]').first()
+        if (!(await row.count())) return false
+        await row.click()
         await page.waitForTimeout(600)
         const add = page.getByRole('button', { name: 'Add a goal' })
         if (!(await add.count())) return false
-        // the goals it suggests from the first two lifts, a step heavier on the first
-        for (let i = 0; i < 2; i++) {
-          if (!(await add.count())) break
-          if ((await add.getAttribute('aria-expanded')) !== 'true') await add.click()
-          await page.waitForTimeout(200)
-          const chip = page
-            .locator('section.tile', { has: page.getByRole('heading', { name: /^Goals/ }) })
-            .locator('button.chip')
-            .first()
-          if (!(await chip.count())) break
-          await chip.click()
+        // the goals it suggests for the first two lifts, from its sheet, then a step heavier on the first
+        await add.click()
+        await page.waitForTimeout(400)
+        const sheet = page.getByRole('dialog', { name: 'Add a goal' })
+        for (let i = 0; i < 2 && (await sheet.locator('.row').count()); i++) {
+          await sheet.locator('.row').first().click()
           await page.waitForTimeout(250)
         }
+        // the sheet closes itself once there's nothing left to suggest
+        if (await sheet.count()) await sheet.getByRole('button', { name: 'Close' }).click()
+        await page.waitForTimeout(400)
         const heavier = page.getByRole('button', { name: /goal a step heavier$/ }).first()
         if (await heavier.count()) await heavier.click()
         await page.waitForTimeout(300)
@@ -532,13 +533,18 @@ const SCREENS = [
         await blur(page)
         await page.getByRole('button', { name: 'Add workout' }).click()
         await page.waitForTimeout(400)
-        // two of your workouts from the chips under it, not the dashed New workout
-        const chips = page.locator('section.tile', { has: page.getByRole('heading', { name: 'Workouts', exact: true }) }).locator('button.chip:not(.border-dashed)')
-        if (!(await chips.count())) return false
-        for (let i = 0; i < 2 && (await chips.count()); i++) {
-          await chips.first().click()
+        // two of your workouts from the sheet, not the New workout at its foot
+        const sheet = page.getByRole('dialog', { name: 'Add workout' })
+        const yours = sheet.locator('.row:not(:has(.plusc))')
+        if (!(await yours.count())) return false
+        for (let i = 0; i < 2 && (await yours.count()); i++) {
+          await yours.first().click()
           await page.waitForTimeout(250)
         }
+        // the sheet closes itself once every workout is in, and takes a moment to slide away
+        await page.waitForTimeout(500)
+        if (await sheet.count()) await sheet.getByRole('button', { name: 'Close' }).click()
+        await page.waitForTimeout(400)
         await page.getByRole('button', { name: 'Start programme' }).click()
         await page.waitForTimeout(900)
       },
@@ -569,6 +575,7 @@ const SCREENS = [
       from: '/body',
       async sheet(page) {
         await page.getByRole('button', { name: 'Weigh in' }).first().click()
+        await page.waitForTimeout(500)
       },
     },
   ],
@@ -602,6 +609,8 @@ const SCREENS = [
       from: '/settings',
       async sheet(page) {
         for (const name of ['Run', 'Football']) await page.getByRole('switch', { name, exact: true }).click()
+        // (the change has to be saved before the page is opened again)
+        await page.waitForTimeout(200)
         await page.goto(`${base}/`)
         await page.waitForTimeout(700)
       },
@@ -623,7 +632,7 @@ const SCREENS = [
     {
       from: '/football',
       async sheet(page) {
-        const rate = page.getByRole('button', { name: /^Rate / }).first()
+        const rate = page.locator('button.cap', { hasText: 'Rate' }).first()
         if (!(await rate.count())) return false
         await rate.click()
         await page.waitForTimeout(500)
@@ -644,8 +653,8 @@ const SCREENS = [
       },
     },
   ],
-  ['training', { from: '/feed', link: 'a[href^="/activity/"]:has(.pill:text-is("Training"))' }],
-  // a match logged from scratch and rated: the number counting up on the gold tile. Last, since it saves a match.
+  ['training', { from: '/feed', link: 'a[href^="/activity/"]:has(.m b span:text-is("Training"))' }],
+  // a match logged from scratch and rated: the lights gathered into the number, and its lines. Last, since it saves a match.
   [
     'reveal',
     {
@@ -653,13 +662,31 @@ const SCREENS = [
       async sheet(page) {
         await page.getByRole('button', { name: 'Log a match' }).click()
         await page.waitForTimeout(500)
-        await page.getByLabel('Opponent').fill('Ajax Trays')
-        await page.getByRole('button', { name: 'Rate my game' }).click()
+        await page.getByLabel('Who you played').fill('Ajax Trays')
+        await blur(page)
+        await page.getByRole('button', { name: 'Save', exact: true }).click()
         await page.waitForTimeout(2600)
       },
     },
   ],
 ].filter(([name]) => !only.length || only.includes(name))
+
+/** the full-screen run map's canvas */
+const MAP = '.mapl canvas'
+
+/** Down a page and back to its top, so every chart on it has been on screen and drawn itself before the page is shot whole. */
+async function seeAll(page) {
+  const height = await page.evaluate(() => document.documentElement.scrollHeight)
+  const step = page.viewportSize().height * 0.7
+  for (let y = step; y < height; y += step) {
+    await page.evaluate((to) => scrollTo(0, to), y)
+    await page.waitForTimeout(120)
+  }
+  // the last charts finish drawing in
+  if (height > page.viewportSize().height) await page.waitForTimeout(800)
+  await page.evaluate(() => scrollTo(0, 0))
+  await page.waitForTimeout(250)
+}
 
 /** Put the keyboard away. */
 async function blur(page) {
@@ -671,11 +698,9 @@ async function blur(page) {
 async function makeWorkout(page) {
   await page.goto(`${base}/lift`)
   await page.waitForTimeout(700)
-  // the first is made from the empty Lift tab, the next from the dashed chip, and on a programme from its page
+  // the first is made from the empty Lift tab, the next from the + at the end of your workouts, and on a programme from its page
   const first = page.getByRole('button', { name: 'New workout', exact: true })
-  const chip = page.getByRole('button', { name: 'New', exact: true })
   if (await first.count()) await first.click()
-  else if (await chip.count()) await chip.click()
   else {
     await page.locator('a[href^="/lift/programme/"]').first().click()
     await page.waitForTimeout(600)
@@ -694,7 +719,7 @@ async function makeWorkout(page) {
   for (const name of ['Bench Press', 'Barbell Row']) {
     await page.getByPlaceholder('Search').fill(name)
     await page
-      .getByRole('dialog')
+      .getByRole('dialog', { name: 'Add exercises' })
       .getByRole('button', { name: new RegExp(`^${name}`) })
       .first()
       .click()
@@ -702,18 +727,23 @@ async function makeWorkout(page) {
   }
 }
 
-/** The workout makeWorkout makes, open on its page: its chip on the Lift tab and the pencil, or made there and then. */
+/** Close the picker makeWorkout leaves open. */
+async function closePicker(page) {
+  await page.getByRole('dialog', { name: 'Add exercises' }).getByRole('button', { name: 'Close' }).click()
+  await page.waitForTimeout(500)
+}
+
+/** The workout makeWorkout makes, open on its page: its name on the Lift tab and the pencil, or made there and then. */
 async function openUpperA(page) {
   await page.goto(`${base}/lift`)
   await page.waitForTimeout(700)
-  const chip = page.getByRole('button', { name: 'Upper A', exact: true })
-  if (!(await chip.count())) {
+  const name = page.getByRole('button', { name: 'Upper A', exact: true })
+  if (!(await name.count())) {
     await makeWorkout(page)
-    await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click()
-    await page.waitForTimeout(500)
+    await closePicker(page)
     return
   }
-  await chip.first().click()
+  await name.first().click()
   await page.waitForTimeout(300)
   await page.getByRole('link', { name: 'Change Upper A' }).click()
   await page.waitForTimeout(600)
@@ -738,7 +768,7 @@ async function newProgramme(page) {
 
 /** Into the logger: back to the workout that's running, or the next one started with its first two sets ticked. */
 async function openWorkout(page) {
-  const carry = page.getByRole('button', { name: 'Carry on' })
+  const carry = page.getByRole('button', { name: 'Back to the workout', exact: true })
   if (await carry.count()) {
     await carry.click()
     await page.waitForTimeout(500)
@@ -748,8 +778,7 @@ async function openWorkout(page) {
   // nothing to start yet: a first visit begins with making a workout
   if (!(await start.count())) {
     await makeWorkout(page)
-    await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click()
-    await page.waitForTimeout(400)
+    await closePicker(page)
     await page.goto(`${base}/lift`)
     await page.waitForTimeout(700)
   }
@@ -774,7 +803,7 @@ async function awayOnMap(page, out = 2700) {
   if (!(await map.count())) return false
   await map.click()
   await page.waitForTimeout(1200)
-  const canvas = page.locator('canvas').first()
+  const canvas = page.locator(MAP)
   const wheel = (deltaY, at) =>
     canvas.evaluate(
       (c, [deltaY, at]) => {
@@ -784,9 +813,9 @@ async function awayOnMap(page, out = 2700) {
       },
       [deltaY, at],
     )
-  // out to about Europe, as run-map-out goes, then in on the place furthest from home: the dot furthest from the middle, found
-  // again after each step in, since a pixel off from that far out is a street off by the end. Runs are the bluish
-  // pixels, so the grey country lines aren't taken for them
+  // out to about Europe, as run-map-out goes, then in on the place furthest from home: the light furthest from the middle, found
+  // again after each step in, since a pixel off from that far out is a street off by the end. Runs and their lights are
+  // cyan, a good deal more blue than red, so the pale country lines aren't taken for them
   await wheel(out)
   await page.waitForTimeout(500)
   const runs = (far) =>
@@ -797,7 +826,7 @@ async function awayOnMap(page, out = 2700) {
       for (let y = 1; y < height - 1; y++)
         for (let x = 0; x < width; x++) {
           const i = (y * width + x) * 4
-          if (data[i + 2] - data[i] >= 8 && data[i + 2] > 60) blue.push([x, y])
+          if (data[i + 3] > 24 && data[i + 2] - data[i] >= 55) blue.push([x, y])
         }
       if (!blue.length) return undefined
       const d = (p) => Math.hypot(p[0] - width / 2, p[1] - height / 2)
@@ -834,7 +863,8 @@ await new Promise((resolve, reject) => {
 })
 const vite = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: WEB, strictPort: true, proxy: { '/api': `http://127.0.0.1:${API}` } } })
 await vite.listen()
-const browser = await (safari ? webkit : chromium).launch()
+// the turning objects are WebGL, which headless Chromium draws on the CPU unless it's told to use the Mac's GPU
+const browser = await (safari ? webkit : chromium).launch(safari || process.platform !== 'darwin' ? {} : { args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] })
 
 try {
   for (const mode of modes) {
@@ -842,6 +872,14 @@ try {
     const viewport = phone ? { width: phone.width, height: phone.height } : { width: 390, height: 844 }
     const context = await browser.newContext({ viewport, deviceScaleFactor: phone ? 3 : 2, isMobile: true, hasTouch: true, colorScheme: 'dark' })
     const page = await context.newPage()
+    // the start-up plays once a day and covers the screen while it does: here it has played
+    await page.addInitScript(() => {
+      try {
+        if (!sessionStorage.getItem('boot-shot')) localStorage.setItem('overreach:boot', new Date().toLocaleDateString('sv'))
+      } catch {
+        /* no storage: it plays */
+      }
+    })
     // a stand-in for the iPhone's keyboard: while a field you type into has focus, the visual viewport ends
     // where the keyboard starts, as iOS reports it, and a keyboard sits over the foot of the screen
     await page.addInitScript((kb) => {
@@ -898,11 +936,11 @@ try {
           document.body.append(frost, status, island, home)
         })
       }, phone)
-    // a full-page capture pins fixed bars mid-page, over the content; the tab bar is the same everywhere
+    // a full-page capture pins what's fixed to the foot mid-page, over the content; the tab bar and the fade above it are the same everywhere
     if (!bar)
       await page.addInitScript(() => {
         addEventListener('DOMContentLoaded', () =>
-          document.head.append(Object.assign(document.createElement('style'), { textContent: 'nav[aria-label="Main"] { display: none }' })),
+          document.head.append(Object.assign(document.createElement('style'), { textContent: 'nav[aria-label="Main"], .foot { display: none }' })),
         )
       })
     // a fresh install starts blank: sample data is the Demo switch
@@ -935,10 +973,10 @@ try {
     if (mode === 'live') {
       await page.goto(`${base}/settings`)
       await page.getByRole('button', { name: 'Connect' }).click()
-      await page.getByPlaceholder('The one you set in Netlify').fill('dev')
+      await page.locator('input[type="password"]').fill('dev')
       await page.getByRole('button', { name: 'Sync now' }).click()
       await page
-        .locator('p.meta', { hasText: /^(Done: \d+ new|Up to date)/ })
+        .locator('p.under', { hasText: /^(Done: \d+ new|Up to date)/ })
         .waitFor({ timeout: 180_000 })
         .catch(async (e) => {
           mkdirSync('screens', { recursive: true })
@@ -968,6 +1006,7 @@ try {
         await page.waitForTimeout(400)
         const file = join(dirOf(mode), `${name}.png`)
         // a page changed in place is shot whole; a sheet or the logger is what's on the screen
+        if (where.full && !bar) await seeAll(page)
         await page.screenshot({ path: file, fullPage: !!where.full && !bar })
         console.log(file)
         // anything to finish once the shot's taken, like saving a sheet
@@ -999,6 +1038,7 @@ try {
       // once loaded, the router restores the last screen's scroll position in this tab; shots start at the top
       await page.evaluate(() => scrollTo(0, 0))
       await page.waitForTimeout(300)
+      if (!bar) await seeAll(page)
       const file = join(dirOf(mode), `${name}.png`)
       await page.screenshot({ path: file, fullPage: !bar })
       console.log(file)

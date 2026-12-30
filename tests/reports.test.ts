@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Activity, Stream } from '../src/data/types'
+import { pace, splitPace, swimPace } from '../src/lib/format'
 import { coursesOf, gapTo, pathOf, sharedStretch } from '../src/lib/ghost'
 import { raceReport, racesIn } from '../src/lib/race'
 import { summariseRun } from '../src/lib/running'
@@ -78,6 +79,20 @@ test('a race report splits the race, finds where the pace went and says how it w
   assert.equal(r.fadeM, 5000)
   // the gap at the line is the time inside the goal
   assert.ok(Math.abs(r.gap[r.gap.length - 1].s - (2700 - a.durationS)) < 1)
+})
+
+test('a pace is rounded as a whole: just under five minutes is 5:00, not 4:00', () => {
+  assert.deepEqual(
+    [299.4, 299.7, 300, 59.6].map((x) => pace(1000 / x)),
+    ['4:59', '5:00', '5:00', '1:00'],
+  )
+  assert.equal(swimPace(100 / 119.8), '2:00')
+  assert.deepEqual([pace(), pace(0), swimPace()], ['–', '–', '–'])
+})
+
+test('a split spent standing has no pace, and one walked still does', () => {
+  // three reps and the rests between them: a walk, then standing about while the GPS wobbles
+  assert.deepEqual([4.3, 1.3, 4.3, 0.11, 4.2].map(splitPace), ['3:53', '12:49', '3:53', null, '3:58'])
 })
 
 test('races are runs marked as a race, and the run on the day of the race you set', () => {

@@ -1,11 +1,9 @@
-import { Minus, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { Sheet } from '../../components/ui/Sheet'
-import { NumInput } from '../../components/ui/bits'
+import { Lit, Stepper } from '../../components/ui/bits'
 import { useStore } from '../../data/store'
 import { useUi } from '../../data/ui'
 import { useWorld } from '../../data/world'
-import { round } from '../../lib/math'
 import { uid } from '../../lib/rng'
 
 export function LogBodySheet() {
@@ -13,7 +11,7 @@ export function LogBodySheet() {
   const close = useUi((s) => s.close)
   const open = sheet?.type === 'logBody'
   return (
-    <Sheet open={open} onClose={close} title="Weigh in">
+    <Sheet open={open} onClose={close} title="Weigh in" hue="body">
       {open && <Form />}
     </Sheet>
   )
@@ -24,45 +22,25 @@ function Form() {
   const add = useStore((s) => s.addBody)
   const close = useUi((s) => s.close)
   const say = useUi((s) => s.say)
-  const lastWeight = w.body.find((b) => b.weightKg)?.weightKg ?? 75
-  const [kg, setKg] = useState<number | undefined>(lastWeight)
-  const step = (d: number) => setKg((v) => round(Math.max(20, (v ?? lastWeight) + d), 1))
+  const before = w.body.find((b) => b.weightKg)?.weightKg
+  const [kg, setKg] = useState(before ?? 75)
 
   const save = () => {
-    if (!kg) return
     add({ id: `b-${uid()}`, date: new Date().toISOString(), weightKg: kg, source: 'manual' })
     say(`Weighed in at ${kg.toFixed(1)} kg`)
     close()
   }
 
   return (
-    <div className="flex flex-col gap-7 pb-2">
-      <div className="ruled py-7">
-        <div className="label mb-4 text-center">This morning</div>
-        <div className="flex items-center justify-center gap-3">
-          <button aria-label="Minus 0.1 kg" onClick={() => step(-0.1)} className="round h-11 w-11 text-fg-2">
-            <Minus size={18} />
-          </button>
-          <div className="flex items-baseline">
-            <NumInput
-              label="Weight in kg"
-              decimal
-              value={kg}
-              onChange={setKg}
-              className="num-hero w-[3.4ch] bg-transparent text-center text-[64px] tabular-nums focus:outline-none"
-            />
-            <span className="unit">kg</span>
-          </div>
-          <button aria-label="Plus 0.1 kg" onClick={() => step(0.1)} className="round round-on h-11 w-11">
-            <Plus size={18} />
-          </button>
-        </div>
-        <p className="meta mt-4 text-center">Last time {lastWeight.toFixed(1)} kg</p>
+    <>
+      <div className="wg">
+        <span className="lab">This morning</span>
+        <Stepper value={kg} onChange={setKg} min={20} max={300} step={0.1} label="weight" size="xl" unit="kg" format={(v) => v.toFixed(1)} />
+        {before && <span className="lab">Last time {before.toFixed(1)} kg</span>}
       </div>
-
-      <button onClick={save} disabled={!kg} className="btn-primary w-full disabled:opacity-40">
+      <Lit onClick={save} ctr>
         Save
-      </button>
-    </div>
+      </Lit>
+    </>
   )
 }
