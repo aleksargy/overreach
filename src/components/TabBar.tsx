@@ -1,41 +1,43 @@
-import { motion } from 'motion/react'
-import type { ReactNode } from 'react'
-import { NavLink } from 'react-router'
+import { useRef } from 'react'
+import { NavLink, useLocation } from 'react-router'
 import { useStore } from '../data/store'
 import type { TabKey } from '../data/types'
-import { Ball } from './icons/SportIcon'
-import { BarMark, PulseMark, TodayMark, TrackMark } from './icons/tabs'
+import { Glyph, type GlyphName } from './icons/Glyph'
+import type { Hue } from './light/engine'
 
-const ICON = { size: 20, strokeWidth: 2.1 }
-
-/** Every tab, with its own drawn icon. Today can't be hidden; the rest can (Settings, Tabs). */
-export const TABS: { to: string; label: string; icon: ReactNode; end?: boolean; key?: TabKey }[] = [
-  { to: '/', label: 'Today', icon: <TodayMark {...ICON} />, end: true },
-  { to: '/run', label: 'Run', icon: <TrackMark {...ICON} />, key: 'run' },
-  { to: '/football', label: 'Football', icon: <Ball {...ICON} />, key: 'football' },
-  { to: '/lift', label: 'Lift', icon: <BarMark {...ICON} />, key: 'lift' },
-  { to: '/body', label: 'Body', icon: <PulseMark {...ICON} />, key: 'body' },
+/** Every tab, with its own drawn icon and its colour. Today can't be hidden; the rest can (Settings, Tabs). */
+export const TABS: { to: string; label: string; glyph: GlyphName; hue: Hue; key?: TabKey }[] = [
+  { to: '/', label: 'Today', glyph: 'today', hue: 'today' },
+  { to: '/run', label: 'Run', glyph: 'run', hue: 'run', key: 'run' },
+  { to: '/football', label: 'Football', glyph: 'football', hue: 'football', key: 'football' },
+  { to: '/lift', label: 'Lift', glyph: 'lift', hue: 'lift', key: 'lift' },
+  { to: '/body', label: 'Body', glyph: 'body', hue: 'body', key: 'body' },
 ]
 
-const SPRING = { type: 'spring', stiffness: 480, damping: 40 } as const
-
-/** A pill floating 26 px off the foot of the screen, above the home indicator: each tab a round icon, the one you're on a solid pill with its name that slides across. It steps out of the way while you type. */
+/**
+ * No bar at all: five tabs on the dark, each a thin drawn icon over its name, the one you're on lit in its colour
+ * with a soft light behind it that slides to the next. It steps out of the way while you type, and slides away on a
+ * pushed screen (the shell says which those are).
+ */
 export function TabBar() {
   const hidden = useStore((s) => s.profile.hiddenTabs)
+  const { pathname } = useLocation()
+  const tabs = TABS.filter((t) => !t.key || !hidden?.includes(t.key))
+  // on a pushed screen the light stays under the tab it was pushed from
+  const last = useRef(0)
+  const at = tabs.findIndex((t) => t.to === pathname)
+  if (at >= 0) last.current = at
+  const i = Math.min(last.current, tabs.length - 1)
   return (
-    <nav aria-label="Main" className="kb-hide pointer-events-none fixed inset-x-0 bottom-[var(--tabbar-gap)] z-40 flex justify-center">
-      <div className="pointer-events-auto flex h-[var(--tabbar-h)] items-center gap-1 rounded-[30px] bg-ink-2 px-2">
-        {TABS.filter((t) => !t.key || !hidden?.includes(t.key)).map((t) => (
-          <NavLink key={t.to} to={t.to} end={t.end} aria-label={t.label} className="relative block rounded-full">
-            {({ isActive }) => (
-              <motion.span layout transition={SPRING} className={`relative flex h-11 min-w-11 items-center justify-center gap-2 ${isActive ? 'px-4 text-ink-0' : 'text-fg-3'}`}>
-                {isActive && <motion.span layoutId="tab" transition={SPRING} className="absolute inset-0 rounded-full bg-fg" />}
-                <motion.span layout="position" transition={SPRING} className="relative">
-                  {t.icon}
-                </motion.span>
-                {isActive && <span className="relative text-[14px] font-bold">{t.label}</span>}
-              </motion.span>
-            )}
+    <nav aria-label="Main" className={`nav kb-hide h-${tabs[i].hue}`}>
+      <div>
+        <i className="lamp" style={{ width: `${100 / tabs.length}%`, transform: `translateX(${i * 100}%)` }} />
+        {tabs.map((t) => (
+          <NavLink key={t.to} to={t.to} end className={({ isActive }) => (isActive ? 'on' : '')}>
+            <i>
+              <Glyph name={t.glyph} size={24} />
+            </i>
+            <span>{t.label}</span>
           </NavLink>
         ))}
       </div>

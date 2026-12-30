@@ -6,13 +6,14 @@ import {
   baselineFor,
   formatOf,
   gamesToRate,
+  headToHead,
   isGame,
   markTraining,
   playerCard,
   projectToPitch,
   rateMatch,
-  recurringPoints,
   replayOf,
+  rivals,
   seasonPitch,
   suggestPoints,
   summaryOf,
@@ -24,6 +25,7 @@ import {
 } from '../src/lib/football'
 import { rng } from '../src/lib/rng'
 import { nextOccurrence, recurringSlots } from '../src/lib/schedule'
+import { season } from '../src/screens/football/season'
 
 const match = (id: string, date: string, format: Format, over: Partial<Match> = {}): Match => ({
   id,
@@ -110,7 +112,6 @@ test('games rated with moments read as points, and only points in your own words
       ],
     }),
   ]
-  assert.deepEqual(recurringPoints(games), [{ text: 'Lost my man at corners', good: false, games: 2 }])
   // the old game's moments are read, but nothing ready-made is offered: just what you wrote, most used first
   const offer = suggestPoints([m, ...games])
   assert.deepEqual(
@@ -469,4 +470,54 @@ test('a game is played back from kick-off to the whistle, without half time, on 
   const gaps = lat.map((x, i) => (i % 7 ? x : 0))
   assert.equal(projectToPitch(gaps, lon).length, gaps.filter(Boolean).length)
   assert.deepEqual(projectToPitch(lat, lon).length, 600)
+})
+
+test('the season is one, whatever the format of each game', () => {
+  const game = (id: string, start: string, topSpeedKmh: number, sprints: number) =>
+    ({ id, sport: 'football', start, football: { minutes: 90, distanceM: 9000, mPerMin: 100, topSpeedKmh, sprints, hiDistM: 900 } }) as unknown as Activity
+  const activities = [game('ga', '2026-10-18T10:30:00', 27.1, 30), game('gb', '2026-10-13T20:30:00', 29.4, 22), game('gc', '2026-10-11T10:35:00', 26, 41)]
+  // newest first, as the world keeps them: two 11s either side of a 7s, and a game from the season before
+  const matches = [
+    match('a', '2026-10-18T10:30:00', 11, { activityId: 'ga', scoreFor: 2, scoreAgainst: 1, goals: 1, rating: 7.4 }),
+    match('b', '2026-10-13T20:30:00', 7, { activityId: 'gb', scoreFor: 3, scoreAgainst: 3, goals: 2, assists: 1, rating: 8.1 }),
+    match('c', '2026-10-11T10:35:00', 11, { activityId: 'gc', scoreFor: 0, scoreAgainst: 2, rating: 6 }),
+    match('old', '2026-05-10T10:30:00', 11, { scoreFor: 5, scoreAgainst: 0, goals: 4, rating: 9.5 }),
+  ]
+  const s = season({
+    now: new Date('2026-10-20T12:00:00'),
+    matches,
+    activities,
+    matchByActivity: new Map(matches.filter((m) => m.activityId).map((m) => [m.activityId!, m])),
+    byId: new Map(activities.map((a) => [a.id, a])),
+  })
+  assert.deepEqual(
+    s.matches.map((m) => m.id),
+    ['a', 'b', 'c'],
+  )
+  assert.deepEqual([s.apps, s.goals, s.assists], [3, 3, 1])
+  assert.deepEqual([s.w, s.d, s.l], [1, 1, 1])
+  assert.ok(Math.abs(s.avgRating - (7.4 + 8.1 + 6) / 3) < 1e-9)
+  // the records are the season's, not a format's: the 7s has the top speed and the best rating, an 11s the most sprints
+  assert.equal(s.records.top?.act.id, 'gb')
+  assert.equal(s.records.sprints?.act.id, 'gc')
+  assert.equal(s.records.bestRating?.id, 'b')
+  assert.equal(s.records.ga?.id, 'b')
+  assert.equal(s.format, 11)
+})
+
+test('the bogey team and the favourite are in the head to heads, however long ago you met them', () => {
+  // nine sides home and away, one a month: the first is beaten twice, the second beats you twice, the rest are drawn
+  const league = Array.from({ length: 9 }, (_, i) => {
+    const score = i === 0 ? { scoreFor: 3, scoreAgainst: 0 } : i === 1 ? { scoreFor: 0, scoreAgainst: 3 } : { scoreFor: 1, scoreAgainst: 1 }
+    return ['07', '21'].map((day) => match(`${i}-${day}`, `2026-0${i + 1}-${day}T10:30:00`, 11, { opponent: `Side ${i + 1}`, ...score }))
+  }).flat()
+  // and a side met once isn't one
+  const { met, nemesis, favourite } = rivals(headToHead([...league, match('x', '2026-10-04T10:30:00', 11, { opponent: 'Once' })]))
+  assert.equal(favourite?.opponent, 'Side 1')
+  assert.equal(nemesis?.opponent, 'Side 2')
+  // the six met last, then the two of them
+  assert.deepEqual(
+    met.map((r) => r.opponent),
+    ['Side 9', 'Side 8', 'Side 7', 'Side 6', 'Side 5', 'Side 4', 'Side 2', 'Side 1'],
+  )
 })

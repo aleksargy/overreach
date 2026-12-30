@@ -1,17 +1,17 @@
 import { useMemo, useState } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
+import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { Screen } from '../../components/ui/Screen'
-import { Empty, Section, Stat } from '../../components/ui/bits'
+import { Empty, Lit, Nums, Quiet, Row, Rows, Section, Tag } from '../../components/ui/bits'
 import { useStore } from '../../data/store'
 import { useUi } from '../../data/ui'
 import { useWorld } from '../../data/world'
 import { dur, fmt } from '../../lib/format'
 import { mainSets, recordsIn, setsLine, supersetTags, workingSets } from '../../lib/lift'
-import { SessionBars, barsFor } from './parts'
+import { DoneCols, barsFor, workoutObject } from './parts'
 
 const EFFORT = ['', 'Easy', 'Easy', 'Easy', 'Easy', 'Solid', 'Solid', 'Hard', 'Hard', 'All out', 'All out']
 
-/** A session you've finished: what you did, and anything it set a new best in. */
+/** A session you've finished: what you did, lift by lift with its sets drawn, and what it set a new best in. */
 export function WorkoutScreen() {
   const { id } = useParams()
   const [params] = useSearchParams()
@@ -31,7 +31,7 @@ export function WorkoutScreen() {
 
   if (!wk) {
     return (
-      <Screen title="Workout" back>
+      <Screen hue="lift" back title="Workout">
         <Empty title="Not found" />
       </Screen>
     )
@@ -47,83 +47,70 @@ export function WorkoutScreen() {
     })
     setOpen(true)
   }
+  const felt = wk.srpe ? EFFORT[Math.round(wk.srpe)] : ''
 
   return (
-    <Screen title={wk.name} back bare>
-      <div className="label">
-        {fresh && <span className="mr-2 font-semibold text-good">Saved</span>}
-        {fmt(wk.start, 'EEEE d MMMM · HH:mm')}
-      </div>
-      <h1 className="t-page mt-0.5 text-balance">{wk.name}</h1>
+    <Screen
+      hue="lift"
+      back
+      sub={
+        <>
+          {fmt(wk.start, 'EEE d MMM · HH:mm')}
+          {fresh && <Tag>Saved</Tag>}
+        </>
+      }
+      title={wk.name}
+      object={workoutObject(w, wk.routineId)}
+    >
+      {/* under a minute there's no time worth saying */}
+      <Nums className="gap" items={[...(secs >= 60 ? [{ v: dur(secs), l: 'Time' }] : []), { v: workingSets(wk), l: 'Sets' }, ...(felt ? [{ v: felt, l: 'It felt' }] : [])]} />
 
-      <div className="mt-7 grid grid-cols-3 gap-x-3">
-        <Stat label="Time" value={dur(secs)} />
-        <Stat label="Sets" value={String(workingSets(wk))} />
-        {wk.srpe ? <Stat label="It felt" value={EFFORT[Math.round(wk.srpe)] ?? ''} /> : null}
-      </div>
-
-      {records.length > 0 && (
-        <Section title={records.length === 1 ? 'A new best' : 'New bests'}>
-          <div className="list">
-            {records.map((r) => {
-              const value = <span className="num whitespace-nowrap text-[22px]">{r.value}</span>
-              return (
-                <Link key={r.exerciseId} to={`/lift/exercise/${r.exerciseId}`} className="flex items-center gap-5 py-4 transition-colors duration-150 active:bg-ink-2">
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[16px] font-semibold leading-5">{w.exerciseById.get(r.exerciseId)?.name}</span>
-                    <span className="meta block">{r.text}</span>
-                  </span>
-                  {/* a new best is said in sage */}
-                  <span className="shrink-0 text-football">{value}</span>
-                </Link>
-              )
-            })}
-          </div>
-        </Section>
-      )}
-
-      <Section title="What you did">
-        <div className="list">
+      <Section
+        title="What you did"
+        // a new best is said in yellow
+        right={records.length > 0 && <i className="new not-italic">{records.length === 1 ? '1 best' : `${records.length} bests`}</i>}
+      >
+        <Rows className="did">
           {wk.exercises.map((we, i) => {
             const ex = w.exerciseById.get(we.exerciseId)
             if (!ex) return null
             return (
-              <Link key={we.id} to={`/lift/exercise/${ex.id}`} className="flex items-center gap-3 py-2.5 transition-colors duration-150 active:bg-ink-2">
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[16px] font-semibold leading-[22px]">
-                    {tags[i] && <span className="mr-1.5 text-[12.5px] font-extrabold text-strength">{tags[i]}</span>}
+              <Row
+                key={we.id}
+                to={`/lift/exercise/${ex.id}`}
+                title={
+                  <>
+                    {tags[i] && <i className="st mr-2">{tags[i]}</i>}
                     {ex.name}
-                  </span>
-                  <span className="meta block">{setsLine(ex, we.sets)}</span>
-                </span>
-                {/* its sets as bars, a new best in sage */}
-                <SessionBars lifts={bars.filter((b) => b.id === we.id)} size="lift" />
-              </Link>
+                  </>
+                }
+                after={records.some((r) => r.exerciseId === ex.id) && <Tag>Best</Tag>}
+                sub={setsLine(ex, we.sets)}
+                // its sets as columns, the one that was a new best in yellow
+                mid={<DoneCols lift={bars.find((b) => b.id === we.id)} />}
+                chev={false}
+              />
             )
           })}
-        </div>
+        </Rows>
       </Section>
 
-      <div className="mt-9 grid grid-cols-2 gap-2">
-        <button onClick={repeat} className="btn-ghost">
+      <div className="pair gap2">
+        <Lit small onClick={repeat}>
           Do it again
-        </button>
-        {wk.source !== 'sample' ? (
-          <button
+        </Lit>
+        {wk.source !== 'sample' && (
+          <Quiet
+            bad={sure}
             onClick={() => {
               if (!sure) return setSure(true)
               remove(wk.id)
               say('Session deleted')
               nav('/lift/history', { replace: true })
             }}
-            className={`btn ${sure ? 'bg-bad text-ink-0' : 'text-fg-3'}`}
           >
-            {sure ? 'Tap to confirm' : 'Delete'}
-          </button>
-        ) : (
-          <Link to="/lift" className="btn text-fg-3">
-            Back to Lift
-          </Link>
+            {sure ? 'Tap again to delete' : 'Delete'}
+          </Quiet>
         )}
       </div>
     </Screen>

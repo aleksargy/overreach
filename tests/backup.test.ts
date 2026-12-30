@@ -87,6 +87,22 @@ test('a workout of your own counts as data, and the starters phones used to begi
     merge(phone({ routines: [mine] }), { routines: [push, edited, legs], workouts: [session] }).routines.map((r) => r.name),
     ['Upper A', 'Pull day', 'Legs A'],
   )
+  // on sample data the starters turn an object each: one changed and changed back is as it was handed out, whatever it turns
+  assert.equal(hasContent(phone({ routines: [{ ...push, object: 'dumb' }] })), false)
+  assert.equal(hasContent(phone({ routines: [{ ...push, object: 'dumb', name: 'Push day' }] })), true)
+})
+
+test('workouts in a copy from before they had objects each take one the phone’s own don’t have', () => {
+  const named = (id: string, over: Partial<Routine> = {}): Routine => ({ id, name: id, focus: '', items: [{ exerciseId: 'bench-press', sets: 3 }], ...over })
+  const out = merge(phone({ routines: [named('r-mine', { object: 'kett' })] }), { routines: [named('r-old'), named('r-older')] })
+  assert.deepEqual(
+    out.routines.map((r) => [r.id, r.object]),
+    [
+      ['r-mine', 'kett'],
+      ['r-old', 'dumb'],
+      ['r-older', 'plate'],
+    ],
+  )
 })
 
 test('sessions said to be training come back in with the rest, and a copy from before them has none', () => {

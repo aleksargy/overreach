@@ -1,14 +1,15 @@
-import { Pause, Play } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router'
-import { useMeasure } from '../../components/charts/primitives'
 import { GapChart } from '../../components/charts/running'
+import { Drawn, type Draw } from '../../components/light/Drawn'
+import { glow, orb, type Pt } from '../../components/light/engine'
+import { Scrub } from '../../components/ui/Scrub'
 import { Screen } from '../../components/ui/Screen'
-import { Empty, Section, Segmented } from '../../components/ui/bits'
+import { Cap, IconBtn, Row, Rows, Section, Segmented } from '../../components/ui/bits'
 import type { Activity, Stream } from '../../data/types'
 import { loadStream, useWorld } from '../../data/world'
 import { clock, fmt, km } from '../../lib/format'
-import { coursesOf, gapTo, hrAlong, mineAt, pathOf, positionAt, ROUTE_STEP, stretchNeeded, theirsAt, timeAt, type Course, type Path, type Stretch } from '../../lib/ghost'
+import { coursesOf, gapTo, hrAlong, mineAt, pathOf, positionAt, ROUTE_STEP, theirsAt, timeAt, type Course, type Path, type Stretch } from '../../lib/ghost'
 
 /** a race plays back in about this many seconds, however long it was */
 const PLAY_S = 24
@@ -60,48 +61,41 @@ export function GhostScreen() {
     return { you, ghosts }
   }, [a, streams, course])
 
-  if (!a) {
+  if (!a || !course) {
     return (
-      <Screen title="Ghosts" back>
-        <Empty title="Not found">This run isn’t in your data any more.</Empty>
+      <Screen hue="run" back title="Ghosts">
+        <p className="none">{a ? 'No ghosts here' : 'Not found'}</p>
       </Screen>
     )
   }
-  if (!course) {
-    return (
-      <Screen title="Ghosts" back>
-        <Empty title="No ghosts here">
-          None of your earlier runs shared {km(stretchNeeded(a.distanceM ?? 0), 0)} km or more of this one, the same way round. Run it again and you’ll have one to race.
-        </Empty>
-      </Screen>
-    )
-  }
+  const total = a.distanceM ?? 0
+  const whole = course.from <= ROUTE_STEP && course.to >= total - 2 * ROUTE_STEP
+  const n = course.ghosts.length
   return (
-    <Screen title="Ghosts" back bare>
+    <Screen
+      hue="run"
+      back
+      sub={`${whole ? `${km(course.to, 1)} km` : `${km(course.from, 1)}–${km(course.to, 1)} km of ${km(total, 1)} km`} · ${fmt(a.start, 'EEE d MMM')}`}
+      title={n === 1 ? 'Your last run here' : `${n} earlier runs here`}
+    >
       {courses.length > 1 && (
-        <div className="mb-3">
-          <Segmented
-            size="sm"
-            value={Math.min(pick, courses.length - 1)}
-            onChange={setPick}
-            options={courses.map((c, i) => ({ value: i, label: `${km(c.to - c.from, 1)} km, ${c.ghosts.length} ${c.ghosts.length === 1 ? 'run' : 'runs'}` }))}
-          />
-        </div>
+        <Segmented
+          kind="pick"
+          value={Math.min(pick, courses.length - 1)}
+          onChange={setPick}
+          options={courses.map((c, i) => ({ value: i, label: `${km(c.to - c.from, 1)} km, ${c.ghosts.length} ${c.ghosts.length === 1 ? 'run' : 'runs'}` }))}
+        />
       )}
-      {!streams ? (
-        <p className="meta pt-4">Loading your runs on this stretch…</p>
-      ) : !field?.ghosts.length ? (
-        <div className="pt-4">
-          <Empty title="Your runs didn’t load">The runs to race didn’t come through. Try again when you have a better signal.</Empty>
-        </div>
+      {!streams ? null : !field?.ghosts.length ? (
+        <p className="none">Your runs didn’t load</p>
       ) : (
-        <Race key={`${course.from}-${course.to}`} a={a} course={course} you={field.you} ghosts={field.ghosts} />
+        <Race key={`${course.from}-${course.to}`} course={course} you={field.you} ghosts={field.ghosts} />
       )}
     </Screen>
   )
 }
 
-function Race({ a, course, you, ghosts }: { a: Activity; course: Course; you: Path; ghosts: Ghost[] }) {
+function Race({ course, you, ghosts }: { course: Course; you: Path; ghosts: Ghost[] }) {
   const mine = useMemo(() => {
     const start = timeAt(you, course.from)
     return { start, time: timeAt(you, course.to) - start }
@@ -144,156 +138,142 @@ function Race({ a, course, you, ghosts }: { a: Activity; course: Course; you: Pa
     { key: 'you', label: 'This run', m: youAt.m, done: t >= mine.time, time: mine.time, you: true },
     ...ghosts.map((g) => ({ key: g.a.id, label: fmt(g.a.start, 'EEE d MMM'), m: mineAt(g.s, at(g).m), done: t >= g.time, time: g.time, you: false })),
   ].sort((x, y) => (x.done && y.done ? x.time - y.time : y.m - x.m))
-  const dots = [...ghosts.map((g) => ({ key: g.a.id, ...at(g), best: g === best })), { key: 'you', ...youAt, you: true }]
+  const dots = ghosts.map((g) => ({ ...at(g), best: g === best }))
+  // where you were over the last stretch of the playback, for the light's tail
+  const tail = Array.from({ length: 12 }, (_, i) => positionAt(you, mine.start + Math.max(0, Math.min(t, mine.time) - (i + 1) * longest * 0.004)))
 
   return (
     <>
-      <div>
-        <div className="label">
-          {course.from <= ROUTE_STEP && course.to >= you.d[you.d.length - 1] - ROUTE_STEP
-            ? `${km(course.to, 1)} km`
-            : `${km(course.from, 1)}–${km(course.to, 1)} km of ${km(you.d[you.d.length - 1], 1)} km`}{' '}
-          · {fmt(a.start, 'EEE d MMM')}
-        </div>
-        <h1 className="t-page mt-0.5">{ghosts.length === 1 ? 'Your last run here' : `${ghosts.length} earlier runs here`}</h1>
+      <Cap
+        name="Against your best here"
+        value={Math.abs(finish) < 1 ? '0:00' : `${finish > 0 ? '−' : '+'}${clock(Math.abs(finish))}`}
+        size="xl"
+        valueClass={Math.abs(finish) < 1 ? '' : finish > 0 ? 'good' : 'bad'}
+        right={<span className="r">{fmt(best.a.start, 'd MMM')}</span>}
+      />
+      <GhostMap you={you} course={course} me={youAt} tail={tail} dots={dots} />
+      <div className="play">
+        <IconBtn icon={playing ? 'pause' : 'play'} label={playing ? 'Pause' : 'Play'} lit onClick={() => (t >= longest ? (setT(0), setPlaying(true)) : setPlaying((x) => !x))} />
+        <Scrub
+          value={t}
+          max={longest}
+          label="Time into the stretch"
+          onChange={(v) => {
+            setPlaying(false)
+            setT(v)
+          }}
+        />
+        <b>{clock(t)}</b>
       </div>
 
-      <section className="hero mt-4 flex flex-col gap-1.5 bg-run-tint">
-        <div className="flex items-center justify-between gap-3 text-run-label">
-          <h2 className="text-[13px] font-bold">Against your best here</h2>
-          <span className="text-[12.5px] font-semibold">{fmt(best.a.start, 'd MMM')}</span>
-        </div>
-        <span className={`num-hero text-[58px] ${Math.abs(finish) < 1 ? 'text-run-head' : finish > 0 ? 'text-good' : 'text-bad'}`}>
-          {Math.abs(finish) < 1 ? '0:00' : `${finish > 0 ? '−' : '+'}${clock(Math.abs(finish))}`}
-        </span>
-      </section>
-
-      <div className="tile mt-2.5 overflow-hidden p-0">
-        <GhostMap you={you} course={course} dots={dots} />
-        <div className="flex items-center gap-3 border-t border-ink-2 px-4 py-3">
-          <button
-            aria-label={playing ? 'Pause' : 'Play'}
-            onClick={() => (t >= longest ? (setT(0), setPlaying(true)) : setPlaying((x) => !x))}
-            className="press grid h-10 w-10 shrink-0 place-items-center rounded-full bg-fg text-ink-0"
-          >
-            {playing ? <Pause size={17} strokeWidth={2.25} /> : <Play size={17} strokeWidth={2.25} className="ml-0.5" />}
-          </button>
-          <input
-            type="range"
-            min={0}
-            max={longest}
-            step={1}
-            value={t}
-            aria-label="Time into the stretch"
-            onChange={(e) => {
-              setPlaying(false)
-              setT(Number(e.target.value))
-            }}
-            className="feel w-full"
-            style={{ ['--p' as string]: `${(t / longest) * 100}%` }}
-          />
-          <span className="num w-[68px] shrink-0 text-right text-[17px] tabular-nums">{clock(t)}</span>
-        </div>
-      </div>
-
-      <div className="tile list mt-2.5 py-1">
+      <Rows className="gap" tight>
         {field.map((x, i) => {
           const ahead = x.m - youAt.m
           return (
-            <div key={x.key} className="flex items-center gap-3 py-2.5">
-              <span className="num w-4 text-[15px] text-fg-4">{i + 1}</span>
-              <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${x.you ? 'bg-run' : x.key === best.a.id ? 'bg-fg' : 'ring-[1.5px] ring-inset ring-fg/50'}`} />
-              <span className={`min-w-0 flex-1 truncate text-[15px] ${x.you ? 'font-bold' : 'text-fg-2'}`}>{x.label}</span>
-              <span className={`num text-[16px] tabular-nums ${x.you ? '' : 'text-fg-2'}`}>
-                {x.done ? clock(x.time) : x.you ? `${km(x.m, 2)} km` : `${ahead >= 0 ? '+' : '−'}${Math.round(Math.abs(ahead))} m`}
-              </span>
-            </div>
+            <Row
+              key={x.key}
+              lead={
+                <>
+                  <i className="pos">{i + 1}</i>
+                  <i className="dotc big" style={{ color: x.you ? 'var(--c2)' : 'rgb(var(--fg))', background: 'currentColor', opacity: x.you || x.key === best.a.id ? 1 : 0.5 }} />
+                </>
+              }
+              title={x.label}
+              value={x.done ? clock(x.time) : x.you ? `${km(x.m, 2)} km` : `${ahead >= 0 ? '+' : '−'}${Math.round(Math.abs(ahead))} m`}
+              valueClass={x.you ? '' : 'soft'}
+            />
           )
         })}
-      </div>
+      </Rows>
 
-      <Section title="Where the time went" action={<span className="label">Ahead above the line</span>}>
-        <div>
-          <GapChart
-            lines={[...gaps.filter((x) => x.g !== best).map((x) => ({ pts: x.gap, color: 'rgb(var(--fg) / 0.22)' })), { pts: vsBest, color: 'rgb(var(--run))', width: 2 }]}
-            height={160}
-            at={youAt.m}
-            from={course.from}
-          />
-        </div>
+      <Section title="Where the time went" right="Ahead above the line">
+        <GapChart
+          lines={[...gaps.filter((x) => x.g !== best).map((x) => ({ pts: x.gap, color: 'rgb(var(--fg) / 0.4)' })), { pts: vsBest, color: 'var(--c)', lit: true }]}
+          height={160}
+          at={youAt.m}
+          from={course.from}
+        />
       </Section>
 
       {hr[0].length > 3 && hr[1].length > 3 && (
-        <Section title="Heart rate" action={<span className="label">Against your best here</span>}>
-          <div>
-            <GapChart
-              zero={false}
-              format={(v) => `${Math.round(v)}`}
-              lines={[
-                { pts: hr[0], color: 'rgb(var(--fg) / 0.4)' },
-                { pts: hr[1], color: 'rgb(var(--run))', width: 2 },
-              ]}
-              height={140}
-              at={youAt.m}
-              from={course.from}
-            />
-          </div>
+        <Section title="Heart rate" right="Against your best here">
+          <GapChart
+            zero={false}
+            format={(v) => `${Math.round(v)}`}
+            lines={[
+              { pts: hr[0], color: 'rgb(var(--fg) / 0.6)' },
+              { pts: hr[1], color: 'rgb(var(--body))', lit: true },
+            ]}
+            height={140}
+            at={youAt.m}
+            from={course.from}
+          />
         </Section>
       )}
     </>
   )
 }
 
-/** The stretch, framed, with the rest of your run faint around it, and every runner where they were at this point in the race. */
-function GhostMap({ you, course, dots }: { you: Path; course: Course; dots: { key: string; lat: number; lon: number; you?: boolean; best?: boolean }[] }) {
-  const [ref, w] = useMeasure<HTMLDivElement>()
-  const height = 240
-  const geo = useMemo(() => {
-    if (!w) return null
+interface Where {
+  lat: number
+  lon: number
+}
+
+/**
+ * The stretch as a line of light, the rest of your run dotted in round it, and every runner a light where they were
+ * at this point in the race: you in the run colour with a tail, the one to beat white, the others fainter.
+ */
+function GhostMap({ you, course, me, tail, dots }: { you: Path; course: Course; me: Where; tail: Where[]; dots: (Where & { best: boolean })[] }) {
+  const height = 250
+  // the run in flat metres-ish, framed on the stretch; redone only when the run or the stretch changes
+  const frame = useMemo(() => {
     const k = Math.cos((you.lat[0] * Math.PI) / 180)
     const on = you.d.map((d) => d >= course.from && d <= course.to)
     const xs = you.lon.map((v) => v * k).filter((_, i) => on[i])
     const ys = you.lat.map((v) => -v).filter((_, i) => on[i])
-    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
-    const pad = 22
-    const s = Math.min((w - pad * 2) / (x1 - x0 || 1e-9), (height - pad * 2) / (y1 - y0 || 1e-9))
-    const ox = (w - (x1 - x0) * s) / 2
-    const oy = (height - (y1 - y0) * s) / 2
-    const P = (lat: number, lon: number) => [ox + (lon * k - x0) * s, oy + (-lat - y0) * s] as const
-    const step = Math.max(1, Math.floor(you.lat.length / 700))
-    const line = (keep: (i: number) => boolean) => {
-      let d = ''
-      let pen = false
+    return { k, on, box: [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)] }
+  }, [you, course])
+  const draw = useCallback<Draw>(
+    (g, w, h, e) => {
+      const { k, on, box } = frame
+      const [x0, x1, y0, y1] = box
+      const pad = 26
+      const s = Math.min((w - pad * 2) / (x1 - x0 || 1e-9), (h - pad * 2) / (y1 - y0 || 1e-9))
+      const ox = (w - (x1 - x0) * s) / 2
+      const oy = (h - (y1 - y0) * s) / 2
+      const P = (p: Where): Pt => [ox + (p.lon * k - x0) * s, oy + (-p.lat - y0) * s]
+      const step = Math.max(1, Math.floor(you.lat.length / 700))
+      // the rest of your run, dotted
+      g.strokeStyle = 'rgba(255,255,255,.26)'
+      g.lineWidth = 1.2
+      g.lineCap = 'round'
+      g.setLineDash([1, 5])
+      g.beginPath()
       for (let i = 0; i < you.lat.length; i += step) {
-        if (!keep(i)) {
-          pen = false
-          continue
-        }
-        const [px, py] = P(you.lat[i], you.lon[i])
-        d += `${pen ? 'L' : 'M'}${px.toFixed(1)},${py.toFixed(1)}`
-        pen = true
+        const [x, y] = P({ lat: you.lat[i], lon: you.lon[i] })
+        if (i) g.lineTo(x, y)
+        else g.moveTo(x, y)
       }
-      return d
-    }
-    return { P, run: line(() => true), stretch: line((i) => on[i]) }
-  }, [you, course, w])
-  return (
-    <div ref={ref} className="relative w-full" style={{ height }}>
-      {geo && (
-        <svg width={w} height={height} className="block" role="img" aria-label="The stretch you raced on, with each run where it was at this point in time">
-          {/* the rest of your run dotted in, the stretch you raced on drawn solid */}
-          <path d={geo.run} fill="none" stroke="rgb(var(--fg) / 0.3)" strokeWidth={1.25} strokeDasharray="1 5" strokeLinecap="round" strokeLinejoin="round" />
-          <path d={geo.stretch} fill="none" stroke="rgb(var(--fg) / 0.6)" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" />
-          {dots.map((d) => {
-            const [x, y] = geo.P(d.lat, d.lon)
-            return d.you ? (
-              <circle key={d.key} cx={x} cy={y} r={6.5} fill="rgb(var(--run))" stroke="rgb(var(--ink-1))" strokeWidth={2} />
-            ) : (
-              <circle key={d.key} cx={x} cy={y} r={d.best ? 5 : 4} fill={d.best ? 'rgb(var(--fg))' : 'rgb(var(--fg) / 0.4)'} stroke="rgb(var(--ink-1))" strokeWidth={1.5} />
-            )
-          })}
-        </svg>
-      )}
-    </div>
+      g.stroke()
+      g.setLineDash([])
+      // the stretch you raced on
+      const pts: Pt[] = []
+      for (let i = 0; i < you.lat.length; i += step) if (on[i]) pts.push(P({ lat: you.lat[i], lon: you.lon[i] }))
+      glow(g, pts.slice(0, Math.max(2, Math.round(pts.length * e))), '110,170,200', 1.4, 0.55)
+      if (e < 1) return
+      // each light keeps its own colour where two are close, which over one course is most of the race
+      for (const d of dots) {
+        const [x, y] = P(d)
+        orb(g, x, y, d.best ? 9 : 7, d.best ? 1 : 0.55, 'white')
+      }
+      tail.forEach((p, i) => {
+        const [x, y] = P(p)
+        orb(g, x, y, 7 - i * 0.4, 0.3 * (1 - i / tail.length), 'cyan')
+      })
+      const [x, y] = P(me)
+      orb(g, x, y, 12, 1, 'cyan')
+    },
+    [frame, you, me, tail, dots],
   )
+  return <Drawn draw={draw} height={height} label="The stretch you raced on, with each run where it was at this point in time" />
 }

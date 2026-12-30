@@ -1,22 +1,24 @@
-import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Link, useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams } from 'react-router'
 import { TrendChart } from '../../components/charts/charts'
+import { Glyph } from '../../components/icons/Glyph'
+import { Obj } from '../../components/light/Obj'
 import { Screen } from '../../components/ui/Screen'
 import { Sheet } from '../../components/ui/Sheet'
-import { Empty, Section, Segmented, Stat } from '../../components/ui/bits'
+import { Cap, Empty, Lit, Nums, Row, Rows, Section, Segmented } from '../../components/ui/bits'
 import { BUILTIN_EXERCISES, EQUIPMENT } from '../../data/exercises'
 import { useStore } from '../../data/store'
 import type { Equipment, Exercise, SetEntry } from '../../data/types'
 import { useUi } from '../../data/ui'
 import { useWorld, type World } from '../../data/world'
-import { fmt } from '../../lib/format'
+import { fmt, numAndUnit } from '../../lib/format'
 import { goalProgress, rateOf, weeklyBests } from '../../lib/goals'
 import {
   amount,
   bestSet,
+  bestSets,
   fmtKg,
   gainOf,
   gainText,
@@ -36,8 +38,8 @@ import {
   type ExerciseSession,
 } from '../../lib/lift'
 import { round } from '../../lib/math'
-import { INCREMENTS, MuscleChips } from './ExerciseSheets'
-import { EQUIPMENT_LABEL, MOST_STEPS, MUSCLE_LABEL, MoveNote, NoteField, SetBars, SetSteps, StepBox, TitleField, bodyKgOf, nextFor } from './parts'
+import { MusclePicks, WeightStep } from './ExerciseSheets'
+import { EQUIPMENT_LABEL, MOST_STEPS, MUSCLE_LABEL, MoveNote, NoteField, SetCols, SetSteps, TitleField, bodyKgOf, hasNote, liftObject, nextFor } from './parts'
 
 /** a month, in weeks, for how fast a lift's going */
 const MONTH_WEEKS = 30.44 / 7
@@ -49,7 +51,8 @@ export function ExerciseScreen() {
   const nav = useNavigate()
   const ex = id ? w.exerciseById.get(id) : undefined
   return (
-    <Screen title={ex?.name ?? 'Exercise'} back bare>
+    // the page brings its own heading, so it's the same over the logger
+    <Screen hue="lift" back title={ex ? undefined : 'Exercise'}>
       {ex ? <LiftPage w={w} ex={ex} onSetup={(to) => nav(`/lift/exercise/${to}`, { replace: true })} /> : <Empty title="Not found" />}
     </Screen>
   )
@@ -67,21 +70,22 @@ export function LiftLayer({ id, onClose }: { id?: string; onClose: () => void })
           key="lift"
           role="dialog"
           aria-label="Exercise"
-          className="layer z-[48] overflow-y-auto overscroll-contain bg-ink-0"
+          className="layer logger h-lift z-[48]"
           initial={{ x: '100%' }}
           animate={{ x: 0 }}
           exit={{ x: '100%' }}
           transition={{ type: 'spring', stiffness: 420, damping: 42 }}
         >
-          <div className="pointer-events-none sticky top-0 z-30 pt-[var(--edge)]">
-            <div className="gutter mx-auto max-w-app">
-              <button aria-label="Back to your workout" onClick={onClose} className="round pointer-events-auto">
-                <ChevronLeft size={20} strokeWidth={2.2} className="-ml-px" />
-              </button>
-            </div>
+          {/* the way back stays put: the page scrolls under it */}
+          <div className="lgt">
+            <button className="ib" aria-label="Back to the workout" title="Back to the workout" onClick={onClose}>
+              <Glyph name="back" size={24} width={1.8} />
+            </button>
           </div>
-          <div className="gutter mx-auto max-w-app pb-[calc(var(--safe-bottom)+40px)] pt-[18px]">
-            <LayerPage key={id} id={id} />
+          <div className="lgs">
+            <div className="mx-auto max-w-app">
+              <LayerPage key={id} id={id} />
+            </div>
           </div>
         </motion.div>
       )}
@@ -132,8 +136,6 @@ function LiftPage({ w, ex, onSetup, inLogger }: { w: World; ex: Exercise; onSetu
   const rate = estimated && latest ? rateOf(weeklyBests(ex, history, bodyKg), w.now) : undefined
   const monthly = rate === undefined ? undefined : round(Math.round(latest.v * rate * MONTH_WEEKS * 2) / 2, 1)
   const gain = sessions.length > 1 ? gainText(ex, gainOf(ex, sessions[0], sessions[sessions.length - 1], bodyKg)) : ''
-  // three numbers on one row: a long best set ("+12.5 × 10") steps them all down a size
-  const size = bestSaid.length > 8 ? 'sm' : 'md'
   // the goal for it in the programme you're on, ahead of the line until it's reached
   const run = w.programme && openRun(w.programme)
   const g = estimated && latest ? run?.goals?.find((x) => x.exerciseId === ex.id) : undefined
@@ -149,89 +151,88 @@ function LiftPage({ w, ex, onSetup, inLogger }: { w: World; ex: Exercise; onSetu
   const own = history.filter((h) => mine.some((x) => x.id === h.workoutId))
   const canMove = own.length > 0 && (setups.length > 1 || (BUILTIN_EXERCISES.find((e) => e.id === lift.id)?.equipment ?? lift.equipment) !== lift.equipment)
   const unit = ex.kind === 'duration' ? 's' : 'reps'
+  // next time's target, its number big and the rest beside it: "62.5" and "kg × 8", "12" and "reps"
+  const [aim, aimUnit] = numAndUnit(targetText(ex, t))
+  const [heaviest, heaviestUnit] = numAndUnit(amount(ex, top))
+  const [gained, gainedUnit] = numAndUnit(gain ?? '')
 
   return (
     <>
-      <div className="label">
-        {MUSCLE_LABEL[ex.muscle]} · {EQUIPMENT_LABEL[ex.equipment]}
-      </div>
-      {ex.variantOf ? (
-        <h1 className="t-page mt-0.5 text-balance">{lift.name}</h1>
-      ) : (
-        <>
-          <TitleField value={ex.name} onChange={(name) => edit(ex.id, { name })} label="Exercise" />
+      <header className="hd">
+        <div className="min-w-0 flex-1">
+          <span className="sub">
+            {MUSCLE_LABEL[ex.muscle]} · {EQUIPMENT_LABEL[ex.equipment]}
+          </span>
+          <h1 className="title">{ex.variantOf ? lift.name : <TitleField value={ex.name} onChange={(name) => edit(ex.id, { name })} label="Exercise" />}</h1>
           {/* a note for the gym floor, kept where it's read: "Seat on 4, neutral grip" */}
-          <NoteField value={ex.notes ?? ''} onChange={(notes) => edit(ex.id, { notes: notes || undefined })} label={`Notes on ${ex.name}`} placeholder="Notes" />
-        </>
-      )}
-
-      {setups.length > 1 && (
-        <div className="mt-4">
-          <Segmented value={ex.id} options={setups.map((e) => ({ value: e.id, label: EQUIPMENT_LABEL[e.equipment] }))} onChange={onSetup} />
+          {!ex.variantOf && <NoteField value={ex.notes ?? ''} onChange={(notes) => edit(ex.id, { notes: notes || undefined })} label={`Notes on ${ex.name}`} placeholder="Notes" />}
         </div>
-      )}
+        <Obj name={liftObject(ex)} size={104} />
+      </header>
+
+      {setups.length > 1 && <Segmented value={ex.id} options={setups.map((e) => ({ value: e.id, label: EQUIPMENT_LABEL[e.equipment] }))} onChange={onSetup} />}
 
       {/* next time is on what the lift is on now */}
       {!ex.variantOf && (
-        <section className="hero mt-4 flex flex-col gap-1.5 bg-strength-tint">
-          <div className="flex items-baseline justify-between gap-3 text-[13px] font-bold text-strength-label">
-            <h2>Next time</h2>
-            <span className="min-w-0 truncate text-[12.5px] font-semibold">
-              {r && `${r.name} · `}
-              <MoveNote t={t} plain />
-            </span>
-          </div>
+        <Section title="Next time" right={history.length > 0 && `Usually ${ex.repRange[0]}–${ex.repRange[1]} ${unit}`}>
           {steps ? (
-            <SetSteps ex={ex} sets={sets} bodyKg={bodyKg} />
+            <>
+              <SetSteps ex={ex} sets={sets} bodyKg={bodyKg} />
+              {(r || hasNote(t)) && (
+                <p className="under l">
+                  {r?.name}
+                  {r && hasNote(t) && ' · '}
+                  {hasNote(t) && <MoveNote t={t} />}
+                </p>
+              )}
+            </>
           ) : (
-            <div className="flex items-end justify-between gap-3">
-              {/* a long one ("Bodyweight × 8") steps down a size to stay on one line */}
-              <div className={`num-hero whitespace-nowrap text-strength-head ${targetText(ex, t).length > 11 ? 'text-[42px]' : 'text-[52px]'}`}>{targetText(ex, t)}</div>
-              {sets.length > 1 && <SetBars ex={ex} sets={sets} bodyKg={bodyKg} className="mb-1.5" />}
-            </div>
+            <Cap
+              // a long one ("Bodyweight × 8") steps down a size to stay on one line
+              size={aim.length > 6 ? undefined : 'xl'}
+              value={aim}
+              unit={aimUnit}
+              under={
+                (r || hasNote(t)) && (
+                  <>
+                    {r?.name}
+                    {r && hasNote(t) && ' · '}
+                    {hasNote(t) && <MoveNote t={t} />}
+                  </>
+                )
+              }
+              right={
+                sets.length > 1 && (
+                  <span className="r">
+                    <SetCols ex={ex} sets={sets} bodyKg={bodyKg} size={19} />
+                  </span>
+                )
+              }
+            />
           )}
-          {history.length > 0 && (
-            <span className="text-[13px] text-strength-head/80">
-              Usually {ex.repRange[0]}–{ex.repRange[1]} {unit}
-            </span>
-          )}
-        </section>
+        </Section>
       )}
 
       {history.length > 0 && points.length > 1 && (
-        <Section
-          title={estimated ? 'Estimated max' : 'Progress'}
-          className={ex.variantOf ? '!mt-4' : ''}
-          action={
-            max > 0 && (
-              <span className="num text-[17px]">
-                {ex.kind === 'weighted-bodyweight' ? '+' : ''}
-                {max}
-                <span className="unit">kg</span>
-              </span>
-            )
-          }
-        >
-          <TrendChart points={points} avg={points} height={150} color="rgb(var(--strength))" xLabel={(x) => fmt(new Date(x).toISOString(), 'd MMM')} goal={goal} />
+        <Section title={estimated ? 'Estimated max' : 'Progress'} right={max > 0 && `${ex.kind === 'weighted-bodyweight' ? '+' : ''}${max} kg`}>
+          <TrendChart points={points} height={156} xLabel={(x) => fmt(new Date(x).toISOString(), 'd MMM')} goal={goal} />
         </Section>
       )}
       {history.length > 0 && (
-        <div className={`tile grid grid-cols-3 gap-x-3 ${ex.variantOf && points.length < 2 ? 'mt-4' : 'mt-2.5'}`}>
-          <Stat
-            size={size}
-            label={loaded(ex) ? 'Heaviest' : ex.kind === 'duration' ? 'Longest' : 'Most'}
-            value={amount(ex, top).split(' ')[0]}
-            unit={amount(ex, top).split(' ')[1]}
-          />
-          {best ? <Stat size={size} label="Best set" value={bestSaid} /> : <Stat size={size} label="Sets" value={String(all.length)} />}
-          {monthly !== undefined ? (
-            <Stat size={size} label="A month" value={`${monthly > 0 ? '+' : monthly < 0 ? '−' : ''}${fmtKg(Math.abs(monthly))}`} unit="kg" />
-          ) : gain ? (
-            <Stat size={size} label={`Since ${fmt(sessions[0].date, 'MMM')}`} value={gain.split(' ')[0]} unit={gain.split(' ')[1]} />
-          ) : (
-            <Stat size={size} label="Sessions" value={String(history.length)} />
-          )}
-        </div>
+        <Nums
+          className="gap"
+          // three numbers on one row: a long best set ("+12.5 × 10") steps them all down a size
+          small={bestSaid.length > 8}
+          items={[
+            { v: heaviest, u: heaviestUnit, l: loaded(ex) ? 'Heaviest' : ex.kind === 'duration' ? 'Longest' : 'Most' },
+            best ? { v: bestSaid, l: 'Best set' } : { v: all.length, l: 'Sets' },
+            monthly !== undefined
+              ? { v: `${monthly > 0 ? '+' : monthly < 0 ? '−' : ''}${fmtKg(Math.abs(monthly))}`, u: 'kg', l: 'A month' }
+              : gain
+                ? { v: gained, u: gainedUnit, l: `Since ${fmt(sessions[0].date, 'MMM')}` }
+                : { v: history.length, l: 'Sessions' },
+          ]}
+        />
       )}
 
       {!ex.variantOf && <Setup ex={ex} />}
@@ -239,44 +240,44 @@ function LiftPage({ w, ex, onSetup, inLogger }: { w: World; ex: Exercise; onSetu
       {history.length > 0 ? (
         <Section
           title="Sessions"
-          action={
-            <span className="flex items-center gap-3">
+          right={
+            <>
               {canMove && (
-                <button onClick={() => setMoving(true)} className="link">
+                <button onClick={() => setMoving(true)} className="-my-3 mr-3 py-3 pl-3 text-hue-2">
                   Equipment
                 </button>
               )}
-              <span className="label">{history.length}</span>
-            </span>
+              {history.length}
+            </>
           }
         >
-          <div className="list">
-            {history.slice(0, 12).map((h) => {
-              const row = (
-                <>
-                  <span className="meta w-[76px] shrink-0">{fmt(h.date, 'd MMM yy')}</span>
-                  <span className="num min-w-0 flex-1 text-right text-[17px] leading-[1.25]">{setsLine(ex, h.sets)}</span>
-                </>
-              )
-              return inLogger ? (
-                <div key={h.workoutId + h.date} className="flex items-baseline gap-3 py-3">
-                  {row}
-                </div>
-              ) : (
-                <Link key={h.workoutId + h.date} to={`/lift/history/${h.workoutId}`} className="flex items-baseline gap-3 py-3 transition-colors duration-150 active:bg-ink-2">
-                  {row}
-                </Link>
-              )
-            })}
-          </div>
+          <Rows tight className="lsess">
+            {history.slice(0, 12).map((h) => (
+              <Row
+                key={h.workoutId + h.date}
+                to={inLogger ? undefined : `/lift/history/${h.workoutId}`}
+                title={fmt(h.date, 'd MMM yy')}
+                value={setsLine(ex, h.sets)}
+                // a session that set a new best in it is said in yellow
+                valueClass={
+                  bestSets(
+                    ex,
+                    h.sets,
+                    history.filter((x) => x.date < h.date).flatMap((x) => x.sets),
+                  ).size
+                    ? 'new'
+                    : ''
+                }
+                chev={false}
+              />
+            ))}
+          </Rows>
         </Section>
       ) : (
-        <div className="mt-2.5">
-          <Empty title="No sets yet" />
-        </div>
+        <Empty title="No sets yet" />
       )}
 
-      <Sheet open={moving} onClose={() => setMoving(false)} title="Equipment" kicker={lift.name}>
+      <Sheet open={moving} onClose={() => setMoving(false)} title="Equipment" hue="lift">
         {moving && <MoveSessions ex={ex} lift={lift} sessions={own} onDone={() => setMoving(false)} />}
       </Sheet>
     </>
@@ -291,9 +292,6 @@ function Setup({ ex }: { ex: Exercise }) {
   const edit = useStore((s) => s.editExercise)
   const say = useUi((s) => s.say)
   const [works, setWorks] = useState(false)
-  const step = ex.increment || 2.5
-  const smaller = [...INCREMENTS].reverse().find((x) => x < step - 1e-9)
-  const bigger = INCREMENTS.find((x) => x > step + 1e-9)
   const move = (to: Equipment) => {
     if (to === ex.equipment) return
     const { exerciseEdits, customExercises, programmes } = useStore.getState()
@@ -302,45 +300,26 @@ function Setup({ ex }: { ex: Exercise }) {
   }
   const muscles = [ex.muscle, ...(ex.secondary ?? []).filter((m) => m !== ex.muscle)].map((m, i) => (i ? MUSCLE_LABEL[m].toLowerCase() : MUSCLE_LABEL[m])).join(', ')
   return (
-    <section className="tile list mt-2.5 py-1">
-      <div className="pb-3.5 pt-3">
-        <h2 className="t-name mb-2.5">Done with</h2>
-        <div className="flex flex-wrap gap-2">
-          {EQUIPMENT.map((e) => (
-            <button key={e.key} type="button" aria-pressed={ex.equipment === e.key} onClick={() => move(e.key)} className={`chip ${ex.equipment === e.key ? 'chip-on' : ''}`}>
-              {e.label}
-            </button>
-          ))}
+    <>
+      <Section title="Done with">
+        <Segmented kind="wrap" value={ex.equipment} options={EQUIPMENT.map((e) => ({ value: e.key, label: e.label }))} onChange={move} />
+      </Section>
+      <Rows className="gap">
+        {loaded(ex) && <WeightStep value={ex.increment || 2.5} onChange={(increment) => edit(ex.id, { increment })} />}
+        <div className={`acc ${works ? 'on' : ''}`}>
+          <button onClick={() => setWorks(!works)} aria-expanded={works} className="row">
+            <span className="m">
+              <b>Works</b>
+            </span>
+            <span className="v">
+              <b className="soft">{muscles}</b>
+            </span>
+            <Glyph name="down" size={18} />
+          </button>
+          {works && <MusclePicks muscle={ex.muscle} also={ex.secondary ?? []} onChange={(muscle, secondary) => edit(ex.id, { muscle, secondary })} />}
         </div>
-      </div>
-      {loaded(ex) && (
-        <div className="flex items-center justify-between gap-3 py-2.5">
-          <h2 className="t-name">Weight step</h2>
-          <StepBox
-            wide
-            value={`${fmtKg(step)} kg`}
-            less="A smaller step"
-            more="A bigger step"
-            onLess={smaller === undefined ? undefined : () => edit(ex.id, { increment: smaller })}
-            onMore={bigger === undefined ? undefined : () => edit(ex.id, { increment: bigger })}
-          />
-        </div>
-      )}
-      <div>
-        <button onClick={() => setWorks(!works)} aria-expanded={works} className="press flex w-full items-center justify-between gap-3 py-3.5 text-left">
-          <h2 className="t-name">Works</h2>
-          <span className="flex min-w-0 items-center gap-2.5 text-[14px] text-fg-2">
-            <span className="truncate">{muscles}</span>
-            <ChevronRight size={15} strokeWidth={2} className={`shrink-0 text-fg-3 transition-transform duration-200 ${works ? 'rotate-90' : ''}`} />
-          </span>
-        </button>
-        {works && (
-          <div className="flex flex-col gap-5 pb-4 pt-1">
-            <MuscleChips muscle={ex.muscle} also={ex.secondary ?? []} onChange={(muscle, secondary) => edit(ex.id, { muscle, secondary })} />
-          </div>
-        )}
-      </div>
-    </section>
+      </Rows>
+    </>
   )
 }
 
@@ -364,35 +343,34 @@ function MoveSessions({ ex, lift, sessions, onDone }: { ex: Exercise; lift: Exer
     onDone()
   }
   return (
-    <div className="flex flex-col gap-6 pb-2">
-      <div>
-        <div className="label mb-2">Done with</div>
-        <div className="flex flex-wrap gap-2">
-          {EQUIPMENT.filter((e) => e.key !== ex.equipment).map((e) => (
-            <button key={e.key} type="button" aria-pressed={to === e.key} onClick={() => setTo(e.key)} className={`chip ${to === e.key ? 'chip-on' : ''}`}>
-              {e.label}
+    <>
+      <div className="lab">Done with</div>
+      <Segmented<Equipment | ''>
+        kind="wrap"
+        value={to ?? ''}
+        options={EQUIPMENT.filter((e) => e.key !== ex.equipment).map((e) => ({ value: e.key, label: e.label }))}
+        onChange={(v) => setTo(v || undefined)}
+      />
+      <div className="lab">Up to</div>
+      <Rows tight className="lsess">
+        {sessions.map((h, i) => {
+          const on = upTo !== undefined && i >= upTo
+          return (
+            <button key={h.workoutId + h.date} aria-pressed={upTo === i} onClick={() => setUpTo(i)} className="row">
+              <i className={`ck ${on ? 'on' : ''}`} />
+              <span className="m">
+                <b>{fmt(h.date, 'd MMM yy')}</b>
+              </span>
+              <span className={`v ${on ? '' : 'g'}`}>
+                <b>{setsLine(ex, h.sets)}</b>
+              </span>
             </button>
-          ))}
-        </div>
-      </div>
-      <div>
-        <div className="label mb-1">Up to</div>
-        <div className="list">
-          {sessions.map((h, i) => {
-            const on = upTo !== undefined && i >= upTo
-            return (
-              <button key={h.workoutId + h.date} type="button" aria-pressed={upTo === i} onClick={() => setUpTo(i)} className="flex w-full items-center gap-3 py-3 text-left">
-                <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${on ? 'bg-strength' : 'bg-ink-3'}`} />
-                <span className={`meta w-[76px] shrink-0 ${on ? 'text-fg' : ''}`}>{fmt(h.date, 'd MMM yy')}</span>
-                <span className={`num min-w-0 flex-1 text-right text-[16px] leading-[1.25] ${on ? '' : 'text-fg-3'}`}>{setsLine(ex, h.sets)}</span>
-              </button>
-            )
-          })}
-        </div>
-      </div>
-      <button onClick={apply} disabled={!to || !count} className="btn-primary w-full disabled:opacity-40">
+          )
+        })}
+      </Rows>
+      <Lit ctr className="gap2" disabled={!to || !count} onClick={apply}>
         {count ? `Move ${count} ${count === 1 ? 'session' : 'sessions'}` : 'Move'}
-      </button>
-    </div>
+      </Lit>
+    </>
   )
 }

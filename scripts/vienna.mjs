@@ -1,5 +1,7 @@
-// Vienna's streets and districts, for fog of war. The districts are Stadt Wien's own boundaries (open data, CC BY 4.0,
-// "Stadt Wien – data.wien.gv.at"); the streets are OpenStreetMap's named streets and paths you can run on (ODbL,
+// Vienna's streets, for the run map, which draws them faintly under the runs close in (src/lib/streets.ts), and the
+// city's districts, from when fog of war read both: nothing reads the districts now, but the file keeps its layout and
+// each street is still cut where it crosses into another. The districts are Stadt Wien's own boundaries (open data,
+// CC BY 4.0, "Stadt Wien – data.wien.gv.at"); the streets are OpenStreetMap's named streets and paths you can run on (ODbL,
 // "© OpenStreetMap contributors"), from the Overpass API. Written to src/data/vienna.txt:
 //
 //   48.22 16.38 2 23                      where the metres are measured from (latitude, longitude), metres a unit, districts

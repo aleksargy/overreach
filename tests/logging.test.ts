@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { BUILTIN_EXERCISES } from '../src/data/exercises'
 import type { Exercise, RoutineItem, SetEntry, Workout, WorkoutExercise } from '../src/data/types'
-import { beltMates, historyFor, planFor, targetFor, type Target } from '../src/lib/lift'
-import { beltCard, cardsOf, changeText, changesOf, keptItems, logRows, moveCard, pastOf, splitCard, tickOf, type BeltLift, type Row } from '../src/lib/logging'
+import { beltMates, historyFor, planFor, targetFor, tidySupersets, type Target } from '../src/lib/lift'
+import { beltCard, cardsOf, changeText, changesOf, keptItems, logRows, moveUp, pastOf, putBack, splitCard, tickOf, type BeltLift, type Row } from '../src/lib/logging'
 
 const byId = new Map(BUILTIN_EXERCISES.map((e) => [e.id, e]))
 const bench = byId.get('bench-press')! // 6–10 reps, 2.5 kg steps
@@ -281,23 +281,113 @@ test('a warm-up sits before the round it leads into and a drop set after the one
   assert.deepEqual(pair([], []).last, [])
 })
 
-test('a card moves as one and splits into a card each', () => {
+test('a card moves up past the card above it, and never pulls a superset apart', () => {
   const k = (id: string, superset?: string) => ({ id, superset })
-  const list = [k('chin', 'x'), k('dips', 'x'), k('squat'), k('curl')]
+  const ids = (l: { id: string; superset?: string }[]) => l.map((x) => `${x.id}${x.superset ?? ''}`)
+  // chin-ups and dips on one belt are one card of two: the squat under them goes over both, and they go over it as one
+  const belt = [k('chin', '*'), k('dips', '*'), k('squat'), k('curl')]
+  assert.deepEqual(ids(moveUp(belt, 2, 1, 2)), ['squat', 'chin*', 'dips*', 'curl'])
+  assert.deepEqual(ids(moveUp(moveUp(belt, 2, 1, 2), 1, 2, 1)), ids(belt))
+  // any other superset is a card each: a lift under it goes over both, its first takes the second along, and the
+  // second goes over the first inside it
+  assert.deepEqual(ids(moveUp(belt, 2, 1, 1)), ['squat', 'chin*', 'dips*', 'curl'])
+  assert.deepEqual(ids(moveUp([k('squat'), k('fly', '*'), k('row', '*')], 1, 1, 1)), ['fly*', 'row*', 'squat'])
+  assert.deepEqual(ids(moveUp(belt, 1, 1, 1)), ['dips*', 'chin*', 'squat', 'curl'])
+  // one superset over another, and a third lift done in turns with a belt over the belt's card
+  assert.deepEqual(ids(moveUp([k('a', '*'), k('b', '*'), k('c', '+'), k('d', '+')], 2, 1, 1)), ['c+', 'd+', 'a*', 'b*'])
+  assert.deepEqual(ids(moveUp([k('chin', '*'), k('dips', '*'), k('curl', '*')], 2, 1, 2)), ['curl*', 'chin*', 'dips*'])
+  // one that's gone by then moves nothing
+  assert.equal(moveUp(belt, -1, 1, 1), belt)
+})
+
+test('a card on one belt splits into a card each', () => {
+  const k = (id: string, superset?: string) => ({ id, superset })
   const ids = (l: { id: string; superset?: string }[]) => l.map((x) => `${x.id}${x.superset ? '*' : ''}`)
-  // the pair goes under the squat together, still joined; at the top it has nowhere to go up
-  assert.deepEqual(ids(moveCard(list, 0, 2, 1)), ['squat', 'chin*', 'dips*', 'curl'])
-  assert.equal(moveCard(list, 0, 2, -1), list)
-  assert.equal(moveCard(list, 3, 1, 1), list)
-  // a card of one moved in between a pair leaves neither of them in a superset
-  assert.deepEqual(ids(moveCard(list, 2, 1, -1)), ['chin', 'squat', 'dips', 'curl'])
   let key = 0
   // split, each of the pair is on its own; a third lift in turns with them stays with the second
-  assert.deepEqual(ids(splitCard(list, 0, 2, () => `k${key++}`)), ['chin', 'dips', 'squat', 'curl'])
+  assert.deepEqual(ids(splitCard([k('chin', 'x'), k('dips', 'x'), k('squat'), k('curl')], 0, 2, () => `k${key++}`)), ['chin', 'dips', 'squat', 'curl'])
   const giant = [k('chin', 'x'), k('dips', 'x'), k('curl', 'x')]
   const split = splitCard(giant, 0, 2, () => `k${key++}`)
   assert.deepEqual(ids(split), ['chin', 'dips*', 'curl*'])
   assert.equal(split[1].superset, split[2].superset)
+})
+
+test('a lift taken out goes back where it was, in the superset it was in', () => {
+  const k = (id: string, superset?: string, sets = 3) => ({ id, superset, sets })
+  const today = (...exercises: ReturnType<typeof k>[]) => ({ id: 'today', exercises })
+  const ids = (w: ReturnType<typeof today>) => w.exercises.map((x) => `${x.id}${x.superset ? '*' : ''}`)
+  const without = (w: ReturnType<typeof today>, id: string) => today(...tidySupersets(w.exercises.filter((x) => x.id !== id)))
+  const before = today(k('squat'), k('chin', 'x'), k('dips', 'x'), k('curl'))
+  // taking the dips out left the chin-ups on their own, so out of the superset
+  const now = without(before, 'dips')
+  assert.deepEqual(ids(now), ['squat', 'chin', 'curl'])
+  const back = putBack(now, before, 'dips')
+  assert.deepEqual(ids(back), ['squat', 'chin*', 'dips*', 'curl'])
+  assert.equal(back.exercises[1].superset, back.exercises[2].superset)
+  // what's happened since stays: a set more on the squat, a lift added at the end
+  const [first, ...rest] = now.exercises
+  assert.deepEqual(
+    putBack(today({ ...first, sets: 4 }, ...rest, k('row')), before, 'dips').exercises.map((x) => `${x.id} ${x.sets}`),
+    ['squat 4', 'chin 3', 'dips 3', 'curl 3', 'row 3'],
+  )
+  // one of three done in turns: the other two stayed joined, and it goes back between them
+  const giant = today(k('chin', 'x'), k('dips', 'x'), k('curl', 'x'))
+  assert.deepEqual(ids(putBack(without(giant, 'dips'), giant, 'dips')), ['chin*', 'dips*', 'curl*'])
+  // already back, or never there: nothing changes
+  assert.equal(putBack(back, before, 'dips'), back)
+  assert.equal(putBack(now, before, 'press'), now)
+  // nor in the next workout, started while Undo was still up
+  const next = { ...today(k('squat')), id: 'next' }
+  assert.equal(putBack(next, before, 'dips'), next)
+  // the last of a list that's got shorter since goes on the end
+  assert.deepEqual(ids(putBack(today(k('squat')), before, 'curl')), ['squat', 'curl'])
+  // and with the rest of its superset gone too, on its own
+  assert.deepEqual(ids(putBack(today(k('squat')), before, 'dips')), ['squat', 'dips'])
+  // the one it left has been joined to another since: it goes back beside it, and the three are done in turns
+  assert.deepEqual(putBack(today(k('squat'), k('chin', 'y'), k('curl', 'y')), before, 'dips').exercises, [k('squat'), k('chin', 'y'), k('dips', 'y'), k('curl', 'y')])
+})
+
+test('a lift put back after a card has moved leaves every superset whole', () => {
+  type Ex = { id: string; superset?: string }
+  /** what's done in turns, whatever its key: a run of exercises next to each other with the same one */
+  const runs = (list: Ex[]) => list.reduce<Ex[][]>((out, x) => (x.superset && x.superset === out.at(-1)?.[0].superset ? out.at(-1)!.push(x) : out.push([x]), out), [])
+  const together = (list: Ex[]) =>
+    runs(list)
+      .filter((r) => r.length > 1)
+      .map((r) =>
+        r
+          .map((x) => x.id)
+          .sort()
+          .join('+'),
+      )
+      .sort()
+  let tried = 0
+  // every workout of two to five lifts, joined in every way there is
+  for (let n = 2; n <= 5; n++)
+    for (let joins = 0; joins < 2 ** (n - 1); joins++) {
+      let key = 0
+      const list: Ex[] = Array.from({ length: n }, (_, i) => ({ id: 'abcde'[i], superset: `s${i && joins & (1 << (i - 1)) ? key : ++key}` }))
+      const before = { id: 'today', exercises: tidySupersets(list) }
+      for (const { id } of list) {
+        const left = tidySupersets(before.exercises.filter((x) => x.id !== id))
+        assert.deepEqual(putBack({ ...before, exercises: left }, before, id), before)
+        // each card in turn moved up before Undo, with a superset a card each or, on one belt, a card between them
+        for (const cards of [left.map((x) => [x]), runs(left)])
+          for (let c = 1, first = cards[0].length; c < cards.length; first += cards[c++].length) {
+            const moved = moveUp(left, first, cards[c].length, cards[c - 1].length)
+            const back = putBack({ ...before, exercises: moved }, before, id).exercises
+            const how = `${before.exercises.map((x) => x.id + (x.superset ?? '')).join(' ')}, ${id} out, ${cards[c][0].id} up`
+            assert.deepEqual(
+              back.map((x) => x.id).sort(),
+              list.map((x) => x.id),
+              how,
+            )
+            assert.deepEqual(together(back), together(before.exercises), how)
+            tried++
+          }
+      }
+    }
+  assert.ok(tried > 316, `${tried} moves`)
 })
 
 test('a set loaded lighter than planned asks for no more than the top of its range', () => {

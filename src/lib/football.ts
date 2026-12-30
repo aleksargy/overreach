@@ -6,7 +6,7 @@ export const POINT = 0.15
 export const BIG_POINT = 0.3
 export const POINTS_CAP = 0.6
 
-export const pointValue = (p: MatchPoint) => (p.good ? 1 : -1) * (p.big ? BIG_POINT : POINT)
+const pointValue = (p: MatchPoint) => (p.good ? 1 : -1) * (p.big ? BIG_POINT : POINT)
 
 /** The fixed moments games were rated with before notes. Old games are still read with them; they're no longer offered. */
 export const MOMENTS: (MatchPoint & { key: MomentKey })[] = [
@@ -55,19 +55,6 @@ export function usualOf(matches: Pick<Match, 'date' | 'format' | 'position' | 't
     return [...n.entries()].reduce<[T, number] | undefined>((best, x) => (!best || x[1] > best[1] ? x : best), undefined)?.[0]
   }
   return { format: most((m) => m.format), position: most((m) => m.position), team: newest[0]?.team }
-}
-
-/** Points that keep coming up: the same words in more than one game, most often first. */
-export function recurringPoints(matches: Match[], min = 2): { text: string; good: boolean; games: number }[] {
-  const by = new Map<string, { text: string; good: boolean; games: number }>()
-  for (const m of matches)
-    for (const p of new Map(m.points.map((p) => [`${p.good}:${norm(p.text)}`, p])).values()) {
-      const k = `${p.good}:${norm(p.text)}`
-      const x = by.get(k)
-      if (x) x.games++
-      else by.set(k, { text: p.text, good: p.good, games: 1 })
-    }
-  return [...by.values()].filter((x) => x.games >= min).sort((a, b) => b.games - a.games)
 }
 
 export const FEEL = ['', 'Ghost', 'Passenger', 'Off the pace', 'Rusty', 'Steady', 'Solid shift', 'Bossed it', 'Ran the show', 'Unplayable', 'Prime Zidane']
@@ -158,7 +145,7 @@ export function gamesToRate(activities: Activity[], rated: (activityId: string) 
 }
 
 export const SPRINT_MPS = 5.0 // 18 km/h
-export const HI_MPS = 4.0 // 14.4 km/h
+const HI_MPS = 4.0 // 14.4 km/h
 /** walking is up to this (7 km/h), jogging from here to HI_MPS, running from there to SPRINT_MPS */
 export const WALK_MPS = 7 / 3.6
 
@@ -901,15 +888,14 @@ export function rateMatch(i: RateInput): { rating: number; breakdown: RatingFact
   }
 }
 
-/** A rating's band: its colour (as a class, a text class and the variable behind both) and its word. */
-export function ratingTone(r: number): { cls: string; text: string; v: string; word: string } {
-  if (r >= 9) return { cls: 'bg-strength', text: 'text-strength', v: '--strength', word: 'World class' }
-  if (r >= 8) return { cls: 'bg-z1', text: 'text-z1', v: '--z1', word: 'Excellent' }
-  if (r >= 7) return { cls: 'bg-z2', text: 'text-z2', v: '--z2', word: 'Good' }
-  if (r >= 6) return { cls: 'bg-z3', text: 'text-z3', v: '--z3', word: 'Decent' }
-  // red from 5 down: the ochre zone colour is kept for zone charts
-  if (r >= 5) return { cls: 'bg-z5', text: 'text-z5', v: '--z5', word: 'Poor' }
-  return { cls: 'bg-z5', text: 'text-z5', v: '--z5', word: 'Shocker' }
+/** A rating's band, as its word. A rating is gold whatever it is, so the word is all a band has. */
+export function ratingWord(r: number): string {
+  if (r >= 9) return 'World class'
+  if (r >= 8) return 'Excellent'
+  if (r >= 7) return 'Good'
+  if (r >= 6) return 'Decent'
+  if (r >= 5) return 'Poor'
+  return 'Shocker'
 }
 
 export function result(m: Pick<Match, 'scoreFor' | 'scoreAgainst'>): 'W' | 'D' | 'L' {
@@ -962,13 +948,21 @@ export function headToHead(matches: Match[]): Rivalry[] {
 
 const ppg = (r: Rivalry) => (3 * r.w + r.d) / r.games
 
-/** The side you've done worst against and the one you've done best against, from two games or more each. */
-export function rivals(rs: Rivalry[]): { nemesis?: Rivalry; favourite?: Rivalry } {
-  const met = rs.filter((r) => r.games >= 2)
+/** how many of the sides you've met most are listed */
+const MOST_MET = 6
+
+/**
+ * The sides you've met twice or more, for the list: the ones you've met most, and among them, wherever they stand, the
+ * one you've done worst against and the one you've done best against.
+ */
+export function rivals(rs: Rivalry[]): { met: Rivalry[]; nemesis?: Rivalry; favourite?: Rivalry } {
+  const twice = rs.filter((r) => r.games >= 2)
   const by = (a: Rivalry, b: Rivalry) => ppg(a) - ppg(b) || a.scored - a.conceded - (b.scored - b.conceded)
-  const worst = [...met].sort(by)[0]
-  const best = [...met].sort(by).reverse()[0]
-  return { nemesis: worst && ppg(worst) < 1 ? worst : undefined, favourite: best && ppg(best) >= 2 ? best : undefined }
+  const worst = [...twice].sort(by)[0]
+  const best = [...twice].sort(by).reverse()[0]
+  const nemesis = worst && ppg(worst) < 1 ? worst : undefined
+  const favourite = best && ppg(best) >= 2 ? best : undefined
+  return { met: twice.filter((r, i) => i < MOST_MET || r === nemesis || r === favourite), nemesis, favourite }
 }
 
 /** "won 2, lost 1" */
@@ -988,14 +982,10 @@ export interface CardAttr {
   key: string
   label: string
   value: number
-  hint: string
 }
-
-export type Tier = 'bronze' | 'silver' | 'gold' | 'elite'
 
 export interface PlayerCard {
   overall: number
-  tier: Tier
   position: Position
   attrs: CardAttr[]
 }
@@ -1033,15 +1023,13 @@ export function playerCard(rows: { match: Match; analysis?: Physical }[], positi
             96,
           )
         : 50,
-      hint: 'Your top speeds, in any format',
     },
-    { key: 'STA', label: 'Stamina', value: sta.length ? mean(sta) - fadeShare * 8 : 50, hint: 'Metres per minute for the format, minus late fades' },
-    { key: 'WRK', label: 'Work rate', value: wrk.length ? mean(wrk) : 50, hint: 'Sprints per 10 minutes for the format' },
-    { key: 'SHO', label: 'Shooting', value: mapRange(gpg, 0, 1.6, 40, 96), hint: 'Goals per game against what’s normal in the format' },
-    { key: 'PAS', label: 'Passing', value: mapRange(apg, 0, 1.6, 40, 95), hint: 'Assists per game against what’s normal in the format' },
-    { key: 'FRM', label: 'Form', value: mapRange(mean(recent.map((m) => m.rating)), 5, 9, 40, 99), hint: 'Average rating, last 5 in any format' },
+    { key: 'STA', label: 'Stamina', value: sta.length ? mean(sta) - fadeShare * 8 : 50 },
+    { key: 'WRK', label: 'Work rate', value: wrk.length ? mean(wrk) : 50 },
+    { key: 'SHO', label: 'Shooting', value: mapRange(gpg, 0, 1.6, 40, 96) },
+    { key: 'PAS', label: 'Passing', value: mapRange(apg, 0, 1.6, 40, 95) },
+    { key: 'FRM', label: 'Form', value: mapRange(mean(recent.map((m) => m.rating)), 5, 9, 40, 99) },
   ].map((a) => ({ ...a, value: Math.round(clamp(a.value, 1, 99)) }))
   const overall = Math.round(mean(attrs.map((a) => a.value)) + 6)
-  const tier: Tier = overall >= 85 ? 'elite' : overall >= 75 ? 'gold' : overall >= 65 ? 'silver' : 'bronze'
-  return { overall: Math.min(99, overall), tier, position, attrs }
+  return { overall: Math.min(99, overall), position, attrs }
 }

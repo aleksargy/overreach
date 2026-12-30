@@ -1,19 +1,39 @@
-import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronUp, Link2Off, Minus, MoreHorizontal, Plus, Trash2 } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router'
+import { Glyph } from '../../components/icons/Glyph'
+import { cover } from '../../components/light/loop'
+import { Sprite } from '../../components/light/Sprite'
+import { Cube } from '../../components/ui/Cube'
 import { Sheet } from '../../components/ui/Sheet'
-import { NumInput, Segmented, Toggle } from '../../components/ui/bits'
+import { Lit, NumInput, Press, Quiet, Rows, Segmented, Toggle } from '../../components/ui/bits'
 import { useStore } from '../../data/store'
 import type { Exercise, SetEntry, WorkoutExercise } from '../../data/types'
 import { useUi } from '../../data/ui'
-import { useWorld, type World } from '../../data/world'
-import { beltMates, fmtKg, loaded, mainSets, plates, recordsIn, setText, supersetTags, targetText, tidySupersets, toggleSuperset, type Target } from '../../lib/lift'
-import { beltCard, cardsOf, changeText, changesOf, keptItems, logRows, moveCard, pastOf, splitCard, tickOf, type Past, type Row, type Turn } from '../../lib/logging'
+import { useWorld } from '../../data/world'
+import { beltMates, fmtKg, loaded, mainSets, plates, recordsIn, setText, supersetTags, targetText, tidySupersets, toggleSuperset } from '../../lib/lift'
+import {
+  beltCard,
+  cardsOf,
+  changeText,
+  changesOf,
+  keptItems,
+  logRows,
+  moveUp,
+  pastOf,
+  putBack,
+  splitCard,
+  tickOf,
+  type BeltCard,
+  type BeltLift,
+  type Past,
+  type Row,
+  type Turn,
+} from '../../lib/logging'
 import { uid } from '../../lib/rng'
 import { LiftLayer } from './ExerciseScreen'
-import { MoveNote, SupersetLink, bodyKgOf, planOf } from './parts'
+import { AddRow, MoveNote, SupersetLink, bodyKgOf, hasNote, planOf, workoutObject } from './parts'
 
 const blankSet = (kind: SetEntry['kind'] = 'working'): SetEntry => ({ id: uid(), kind, done: false })
 /** the sets that count towards the workout: not warm-ups or drop sets */
@@ -21,8 +41,14 @@ const working = (we: WorkoutExercise) => mainSets(we.sets)
 /** what a tap on a set's number turns it into: a warm-up, then a drop set, then back */
 const NEXT_KIND: Record<SetEntry['kind'], SetEntry['kind']> = { working: 'warmup', failure: 'warmup', warmup: 'drop', drop: 'working' }
 const KIND_WORD: Record<SetEntry['kind'], string> = { working: 'Set', failure: 'Set', warmup: 'Warm-up', drop: 'Drop set' }
+/** what − takes off, said by what the last thing on a card is */
+const LESS_WORD: Record<SetEntry['kind'], string> = { working: 'Set', failure: 'Set', warmup: 'Warm-up', drop: 'Drop' }
 
-/** Full-screen logger. Minimise it and it lives on as a bar above the tabs. It's a layer, so while you type it ends where the keyboard starts. */
+/** the room the cubes under the workout's name have across a phone, and the gaps between them */
+const CUBES_ROOM = 342
+const CUBES_GAP = { set: 2, lift: 9 }
+
+/** Full-screen logger. Minimise it and it lives on as a line above the tabs. It's a layer, so while you type it ends where the keyboard starts. */
 export function WorkoutOverlay() {
   const open = useUi((s) => s.workoutOpen)
   const setOpen = useUi((s) => s.setWorkoutOpen)
@@ -41,6 +67,10 @@ export function WorkoutOverlay() {
     }
   }, [open])
 
+  // a workout is an hour or more: once it's all the way up, the ring and the object behind it aren't drawn for nobody
+  const [up, setUp] = useState(false)
+  useEffect(() => (open && up ? cover() : undefined), [open, up])
+
   return createPortal(
     <AnimatePresence>
       {open && active && (
@@ -48,11 +78,13 @@ export function WorkoutOverlay() {
           key="workout"
           role="dialog"
           aria-label="Workout in progress"
-          className="layer z-[45] bg-ink-0"
+          className="layer logger h-lift z-[45]"
           initial={{ y: '100%' }}
           animate={{ y: 0 }}
           exit={{ y: '100%' }}
           transition={{ type: 'spring', stiffness: 380, damping: 42 }}
+          // (on its way out this is still the function it opened with, so it asks)
+          onAnimationComplete={() => setUp(useUi.getState().workoutOpen)}
         >
           <Live />
         </motion.div>
@@ -60,6 +92,12 @@ export function WorkoutOverlay() {
     </AnimatePresence>,
     document.body,
   )
+}
+
+/** A lift in the logger: its tag in a superset, and its sets as rows. */
+interface Lift extends BeltLift {
+  tag?: string
+  rows: Row[]
 }
 
 function Live() {
@@ -79,6 +117,10 @@ function Live() {
     const items = exercises.map((we) => ({ exerciseId: we.exerciseId, sets: working(we).length, superset: we.superset }))
     return { plan: planOf(w, items), mates: beltMates(items, w.exerciseById) }
   }, [w, shape])
+  const bodyKg = bodyKgOf(w)
+  // what each lift has behind it, for last time's numbers beside its sets
+  const ids = exercises.map((we) => we.exerciseId).join(' ')
+  const pasts = useMemo(() => (ids ? ids.split(' ').map((id) => pastOf(w.exerciseById.get(id), w.workouts, bodyKg)) : []), [w.workouts, w.exerciseById, ids, bodyKg])
   if (!active) return null
   // the weight a lift sharing the belt has put in for a round, where the two were planned at one weight
   const planned = (i: number, k: number) => {
@@ -93,85 +135,92 @@ function Live() {
   }
   const done = active.exercises.reduce((a, we) => a + working(we).filter((s) => s.done).length, 0)
   const total = active.exercises.reduce((a, we) => a + working(we).length, 0)
+  // a superset's exercises are tagged A1, A2 and sit close together, joined by the link between them
+  const tags = supersetTags(active.exercises)
   // a card an exercise, except lifts that go round on one belt and sit next to each other: they're one card, logged
-  // a round at a time
-  const cards = cardsOf(active.exercises.length, mates)
+  // a round at a time. Every card's rows are worked out here, so the cubes under the name say what the ticks do
+  const cards = cardsOf(active.exercises.length, mates).map((card) => {
+    const found = card.flatMap((n) => {
+      const we = active.exercises[n]
+      const ex = w.exerciseById.get(we.exerciseId)
+      const target = plan[n]
+      return ex && target && pasts[n] ? [{ tag: tags[n], ex, we, target, past: pasts[n], worn: worn(n) }] : []
+    })
+    const belt = found.length > 1 ? beltCard(found, bodyKg) : undefined
+    const lifts: Lift[] = found.map((l, at) => ({ ...l, rows: belt ? belt.rows[at] : logRows(l.ex, l.we, l.target, l.past, bodyKg, l.worn) }))
+    return { first: card[0], n: card.length, lifts, belt }
+  })
+  const counted = cards.flatMap((c) => c.lifts.map((l) => ({ id: l.we.id, rows: l.rows.filter((r) => r.k !== undefined) }))).filter((l) => l.rows.length)
+  const sets = counted.reduce((a, l) => a + l.rows.length, 0)
+  // as big as fit on one line
+  const cube = Math.max(9, Math.min(15, Math.floor((CUBES_ROOM - (counted.length - 1) * CUBES_GAP.lift - (sets - counted.length) * CUBES_GAP.set) / Math.max(1, sets))))
 
   const addExercise = () =>
     open({
       type: 'pickExercise',
       onPick: (id) => update((x) => ({ ...x, exercises: [...x.exercises, { id: uid(), exerciseId: id, sets: [blankSet(), blankSet(), blankSet()] }] })),
     })
-  // a superset's exercises are tagged A1, A2 and sit close together, joined by the link between them
-  const tags = supersetTags(active.exercises)
   const joined = (i: number) => !!active.exercises[i].superset && active.exercises[i].superset === active.exercises[i + 1]?.superset
   const link = (i: number) => update((x) => ({ ...x, exercises: toggleSuperset(x.exercises, i, uid) }))
 
   return (
-    <div className="flex h-full flex-col">
-      <header className="bg-ink-0 pt-[var(--edge)]">
-        <div className="gutter mx-auto flex max-w-app items-center gap-3 pb-3 pt-1">
-          <button aria-label="Minimise workout" onClick={() => setOpen(false)} className="round text-fg-2">
-            <ChevronDown size={20} strokeWidth={2.2} />
-          </button>
-          <div className="min-w-0 flex-1">
-            <div className="display truncate text-[18px] font-extrabold leading-tight">{active.name}</div>
-            <div className="meta">
-              {done} of {total} sets
-            </div>
-          </div>
-          <button onClick={() => setFinishing(true)} className="btn-primary h-10 px-4 text-[14px]">
-            Finish
-          </button>
+    <>
+      <div className="lgt">
+        <button className="ib" aria-label="Minimise workout" title="Minimise" onClick={() => setOpen(false)}>
+          <Glyph name="down" size={24} width={1.8} />
+        </button>
+        <div>
+          <b>{active.name}</b>
+          <span className="tabular-nums">
+            {done} of {total} sets
+          </span>
         </div>
-        <div className="gutter mx-auto max-w-app pb-1">
-          <div className="h-1 overflow-hidden rounded-full bg-strength/[0.16]">
-            <div className="h-full rounded-full bg-strength transition-[width] duration-500" style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
-          </div>
+        <Lit small onClick={() => setFinishing(true)}>
+          Finish
+        </Lit>
+      </div>
+      {/* every set that counts as a cube, a group a lift: lit once it's ticked, yellow for a best */}
+      {sets > 0 && (
+        <div className="lgc" role="img" aria-label={`${done} of ${total} sets done`}>
+          {counted.map((l) => (
+            <span key={l.id}>
+              {l.rows.map((r) => (
+                <Cube key={r.s.id} size={cube} state={r.s.done ? (r.best ? 'best' : 'done') : 'todo'} />
+              ))}
+            </span>
+          ))}
         </div>
-      </header>
+      )}
 
-      <div className="flex-1 overflow-y-auto overscroll-contain">
-        <div className="gutter mx-auto max-w-app pb-[calc(var(--safe-bottom)+40px)]">
-          {cards.map((card) => {
-            const i = card[0]
+      <div className="lgs">
+        <div className="mx-auto max-w-app">
+          {cards.map((card, at) => {
+            const i = card.first
+            const above = at ? cards[at - 1].n : 0
+            if (!card.lifts.length) return null
             return (
               <Fragment key={active.exercises[i].id}>
-                {i === 0 ? (
-                  <div className="h-2.5" />
-                ) : (
-                  // the gap between two exercises, with the link that makes them a superset
-                  <div className={`relative flex justify-center ${joined(i - 1) ? 'h-1' : 'h-2.5'}`}>
-                    <SupersetLink
-                      linked={joined(i - 1)}
-                      onToggle={() => link(i - 1)}
-                      above={w.exerciseById.get(active.exercises[i - 1].exerciseId)?.name ?? 'This exercise'}
-                      className="absolute top-1/2 -translate-y-1/2"
-                    />
-                  </div>
+                {/* on the line between two exercises, the link that makes them a superset */}
+                {i > 0 && (
+                  <SupersetLink linked={joined(i - 1)} onToggle={() => link(i - 1)} above={w.exerciseById.get(active.exercises[i - 1].exerciseId)?.name ?? 'This exercise'} />
                 )}
-                {card.length > 1 ? (
-                  <RoundsBlock
-                    w={w}
-                    list={card.map((n) => ({ we: active.exercises[n], tag: tags[n], target: plan[n], worn: worn(n) }))}
-                    total={active.exercises.length}
-                    onLift={setLift}
-                  />
+                {card.belt ? (
+                  <RoundsCard lifts={card.lifts} card={card.belt} above={above} onLift={setLift} />
                 ) : (
-                  <ExerciseBlock w={w} we={active.exercises[i]} index={i} count={active.exercises.length} tag={tags[i]} target={plan[i]} worn={worn(i)} onLift={setLift} />
+                  <ExerciseCard lift={card.lifts[0]} above={above} onLift={setLift} />
                 )}
               </Fragment>
             )
           })}
-          <button onClick={addExercise} className="btn-ghost mt-5 w-full">
-            <Plus size={18} /> Add exercise
-          </button>
+          <Rows className={cards.length ? 'lined' : ''}>
+            <AddRow onClick={addExercise}>Add exercise</AddRow>
+          </Rows>
         </div>
       </div>
 
       <FinishSheet open={finishing} onClose={() => setFinishing(false)} />
       <LiftLayer id={lift} onClose={() => setLift(undefined)} />
-    </div>
+    </>
   )
 }
 
@@ -190,157 +239,133 @@ function useLog() {
     if ('missing' in t) return say(t.missing === 'weight' ? 'Add the weight first' : t.missing === 'seconds' ? 'Add the seconds first' : 'Add your reps first')
     patchSet(id, r.s.id, t.patch)
   }
-  return { update, patchEx, patchSet, tick }
+  /** move a card of `n` exercises, the first of them `id`, up past the card above it, which has `above` */
+  const up = (id: string, n: number, above: number) =>
+    update((x) => ({
+      ...x,
+      exercises: moveUp(
+        x.exercises,
+        x.exercises.findIndex((e) => e.id === id),
+        n,
+        above,
+      ),
+    }))
+  /** take an exercise out, with a way back for a moment: its sets go with it */
+  const takeOut = (we: WorkoutExercise, name: string) => {
+    const was = useStore.getState().active
+    if (!was) return
+    update((x) => ({ ...x, exercises: tidySupersets(x.exercises.filter((e) => e.id !== we.id)) }))
+    say(`${name} taken out`, () => update((x) => putBack(x, was, we.id)))
+  }
+  return { update, patchEx, patchSet, tick, up, takeOut }
 }
 
-/** The round button that ticks a set: lilac once it's done, and sage with a ring when the set is a new best. */
+/** The cube that ticks a set: glass until it's done, lit once it is, and yellow when the set is a new best. */
 function Tick({ r, onClick }: { r: Row; onClick: () => void }) {
   return (
     <button
       aria-label={r.s.done ? `${r.best ? 'A new best. ' : ''}Mark set not done` : 'Mark set done'}
       aria-pressed={r.s.done}
       onClick={onClick}
-      className={`press ml-auto grid h-9 w-9 place-items-center rounded-full transition-colors ${
-        r.best ? 'bg-football text-ink-0 ring-2 ring-football/50 ring-offset-[3px] ring-offset-ink-1' : r.s.done ? 'bg-strength text-ink-0' : 'bg-ink-2 text-fg-4'
-      }`}
+      className={`tick ${r.best ? 'best' : ''}`}
     >
-      <Check size={18} strokeWidth={2.75} />
+      <span className="tk">
+        <Cube size={26} state={r.s.done ? (r.best ? 'best' : 'done') : 'todo'} />
+      </span>
     </button>
   )
 }
 
-/** a set's label in its colour: a warm-up blue, a drop set lilac, a best sage, done bright */
-const labelTone = (r: Row) => (r.s.kind === 'warmup' ? 'text-z1' : r.s.kind === 'drop' ? 'text-strength' : r.best ? 'text-football' : r.s.done ? 'text-fg' : 'text-fg-3')
+/** a set's label in its colour: a warm-up or a drop set in the tab's, a best in yellow */
+const labelTone = (r: Row) => (r.s.kind === 'warmup' || r.s.kind === 'drop' ? 'w' : r.best ? 'k' : '')
 const kindLabel = (s: SetEntry) => `${KIND_WORD[s.kind]}. Tap for a ${KIND_WORD[NEXT_KIND[s.kind]].toLowerCase()}`
 const lastText = (ex: Exercise, r: Row) => (r.previous ? setText(ex, r.previous).replace(' reps', '') : '')
 // with nothing planned, weight added to you is none, and so is a warm-up or a drop set on a bar: bodyweight
 const weightHint = (ex: Exercise, r: Row) => (r.phKg !== undefined ? fmtKg(r.phKg) : ex.kind === 'weighted-bodyweight' || r.s.kind === 'warmup' || r.s.kind === 'drop' ? '0' : '')
+/** what to lift and why, under a lift's name: "72.5 kg × 8 · +1 rep" */
+const aim = (l: Lift) => (
+  <>
+    {targetText(l.ex, l.target)}
+    {hasNote(l.target) && (
+      <>
+        {' · '}
+        <MoveNote t={l.target} />
+      </>
+    )}
+  </>
+)
 
-/** how tall each plate is drawn: the big ones tall, the change small */
-const PLATE: Record<number, string> = { 25: 'h-[46px]', 20: 'h-[42px]', 15: 'h-[38px]', 10: 'h-8', 5: 'h-[25px]', 2.5: 'h-5', 2: 'h-[18.5px]', 1.25: 'h-[17px]' }
-
-/** One end of the bar with the plates for a side on it, biggest first, each with its weight. */
+/** One end of the bar with the plates for a side on it, biggest first, and what they are beside it. */
 function Plates({ list }: { list: number[] }) {
   return (
-    <span className="flex basis-full items-center gap-2.5 pt-1.5">
-      <span
-        role="img"
-        aria-label={`${list.map(fmtKg).join(' + ')} a side`}
-        className="relative flex items-center gap-[3px] pr-3.5 before:absolute before:inset-x-0 before:top-1/2 before:h-1 before:-translate-y-1/2 before:rounded-full before:bg-fg-4"
-      >
-        <span className="relative h-[15px] w-1.5 rounded-[2px] bg-fg-4" />
-        {list.map((p, i) => (
-          <span
-            key={i}
-            className={`num relative grid w-[26px] place-items-center rounded-lg bg-plate text-strength-head ${fmtKg(p).length > 3 ? 'text-[10.5px]' : 'text-[12.5px]'} ${PLATE[p] ?? 'h-5'}`}
-          >
-            {fmtKg(p)}
-          </span>
-        ))}
-      </span>
-      <span className="meta">a side</span>
-    </span>
+    <div className="plates" role="img" aria-label={`${list.map(fmtKg).join(' + ')} a side`}>
+      <i className="barb" />
+      {list.map((p, i) => (
+        // the big ones tall and thick, the change small
+        <i key={i} className="pl" style={{ height: 22 + p * 1.5, width: p >= 10 ? 14 : p >= 5 ? 11 : 7 }} />
+      ))}
+      <i className="barb e" />
+      <span aria-hidden="true">{list.map(fmtKg).join(' · ')} a side</span>
+    </div>
   )
 }
 
-function ExerciseBlock({
-  w,
-  we,
-  index,
-  count,
-  tag,
-  target,
-  worn,
-  onLift,
-}: {
-  w: World
-  we: WorkoutExercise
-  index: number
-  count: number
-  tag?: string
-  /** what to lift, from the plan for the whole workout */
-  target?: Target
-  /** the weight a lift sharing the belt has put in for a round, if it has */
-  worn: (k: number) => number | undefined
-  /** open a lift's page */
-  onLift: (id: string) => void
-}) {
+/**
+ * One lift in the logger: its name (a tap opens its page over the logger), what to lift and why, the plates on a
+ * barbell, and a row a set: its number (a tap makes it a warm-up, then a drop set), last time's, the weight, the
+ * reps and the cube that ticks it. `above` is how many exercises the card above has, which moving it up goes past.
+ */
+function ExerciseCard({ lift, above, onLift }: { lift: Lift; above: number; onLift: (id: string) => void }) {
   const log = useLog()
-  const ex = w.exerciseById.get(we.exerciseId)
-  const bodyKg = bodyKgOf(w)
-  const past = useMemo(() => pastOf(ex, w.workouts, bodyKg), [w.workouts, ex, bodyKg])
-  const [menu, setMenu] = useState(false)
-  if (!ex || !target) return null
-
+  const { ex, we, past, rows } = lift
   const weighted = loaded(ex)
   const timed = ex.kind === 'duration'
-  const rows = logRows(ex, we, target, past, bodyKg, worn)
-  const move = (d: -1 | 1) => log.update((x) => ({ ...x, exercises: moveCard(x.exercises, index, 1, d) }))
-  const remove = () => log.update((x) => ({ ...x, exercises: tidySupersets(x.exercises.filter((e) => e.id !== we.id)) }))
 
   // the bar for the next set you'll lift, for the plates
   const nextUp = rows.find((r) => !r.s.done && r.s.kind !== 'warmup') ?? rows[rows.length - 1]
   const barKg = nextUp ? (nextUp.s.kg ?? nextUp.phKg) : undefined
   const perSide = ex.equipment === 'barbell' && barKg !== undefined && barKg > 20 ? plates(barKg) : []
-  const cols = weighted ? 'grid-cols-[24px_minmax(0,1fr)_70px_56px_40px]' : 'grid-cols-[24px_minmax(0,1fr)_84px_40px]'
+  const lastSet = we.sets[we.sets.length - 1]
 
   return (
-    <section className="tile">
-      <div className="flex items-start gap-2">
-        <div className="min-w-0 flex-1">
-          <h3 className="display flex items-baseline gap-2 text-[20px] font-extrabold leading-tight">
-            {tag && <span className="pill shrink-0 self-center font-sans [--p:var(--strength)]">{tag}</span>}
-            <button onClick={() => onLift(ex.id)} className="press min-w-0 text-left">
-              {ex.name}
-            </button>
-          </h3>
-          <div className="mt-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <span className="num text-[17px] text-fg-2">{targetText(ex, target)}</span>
-            <MoveNote t={target} />
-            {perSide.length > 0 && <Plates list={perSide} />}
-          </div>
+    <section className="ex">
+      <header>
+        <div>
+          <button className="exn" onClick={() => onLift(ex.id)}>
+            {lift.tag && <i className="st">{lift.tag}</i>}
+            {ex.name}
+          </button>
+          <span>{aim(lift)}</span>
         </div>
-        <button aria-label="Exercise options" onClick={() => setMenu((m) => !m)} className={`round h-9 w-9 ${menu ? 'round-on' : 'text-fg-3'}`}>
-          <MoreHorizontal size={18} />
-        </button>
-      </div>
-      <AnimatePresence initial={false}>
-        {menu && (
-          <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
-            <div className="mt-3 grid grid-cols-3 gap-2">
-              <button disabled={index === 0} onClick={() => move(-1)} className="chip h-9 justify-center disabled:opacity-30">
-                <ArrowUp size={14} /> Up
-              </button>
-              <button disabled={index === count - 1} onClick={() => move(1)} className="chip h-9 justify-center disabled:opacity-30">
-                <ArrowDown size={14} /> Down
-              </button>
-              <button onClick={remove} className="chip h-9 justify-center text-bad">
-                <Trash2 size={14} /> Remove
-              </button>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+        <div className="flex flex-none">
+          {above > 0 && (
+            <button className="mv" aria-label={`Move ${ex.name} up`} onClick={() => log.up(we.id, 1, above)}>
+              <Glyph name="up" size={18} />
+            </button>
+          )}
+          <button className="x" aria-label={`Take ${ex.name} out`} onClick={() => log.takeOut(we, ex.name)}>
+            <Glyph name="close" size={18} />
+          </button>
+        </div>
+      </header>
+      {perSide.length > 0 && <Plates list={perSide} />}
 
-      <div className={`mt-4 grid ${cols} items-center gap-2 pb-1 text-[12px] font-semibold text-fg-3`}>
-        <span>Set</span>
-        <span>{pastLabel(past)}</span>
-        {weighted && <span className="text-center">{ex.kind === 'weighted-bodyweight' ? '+ kg' : 'kg'}</span>}
-        <span className="text-center">{timed ? 'secs' : 'reps'}</span>
-        <span />
-      </div>
-
+      {rows.length > 0 && (
+        <div className="sr hdr">
+          <span>Set</span>
+          <span>{pastLabel(past)}</span>
+          <span>{weighted && (ex.kind === 'weighted-bodyweight' ? '+ kg' : 'kg')}</span>
+          <span>{timed ? 'Secs' : 'Reps'}</span>
+          <span />
+        </div>
+      )}
       {rows.map((r) => (
-        <div key={r.s.id} className={`grid ${cols} items-center gap-2 py-[5px]`}>
-          <button
-            aria-label={kindLabel(r.s)}
-            onClick={() => log.patchSet(we.id, r.s.id, { kind: NEXT_KIND[r.s.kind] })}
-            className={`num h-10 text-left text-[16.5px] ${labelTone(r)}`}
-          >
+        <div key={r.s.id} className={`sr ${r.s.done ? 'done' : ''}`}>
+          <button aria-label={kindLabel(r.s)} onClick={() => log.patchSet(we.id, r.s.id, { kind: NEXT_KIND[r.s.kind] })} className={`sn ${labelTone(r)}`}>
             {r.label}
           </button>
-          <span className="meta min-w-0 truncate">{lastText(ex, r)}</span>
-          {weighted && <NumInput label="Weight in kg" decimal value={r.s.kg} placeholder={weightHint(ex, r)} onChange={(v) => log.patchSet(we.id, r.s.id, { kg: v })} />}
+          <span className="last">{lastText(ex, r)}</span>
+          {weighted ? <NumInput label="Weight in kg" decimal value={r.s.kg} placeholder={weightHint(ex, r)} onChange={(v) => log.patchSet(we.id, r.s.id, { kg: v })} /> : <span />}
           <NumInput
             label={timed ? 'Seconds' : 'Reps'}
             value={timed ? r.s.secs : r.s.reps}
@@ -351,29 +376,22 @@ function ExerciseBlock({
         </div>
       ))}
 
-      <div className="mt-2 flex items-center gap-2">
-        <button onClick={() => log.patchEx(we.id, (e) => ({ ...e, sets: [...e.sets, blankSet()] }))} className="chip h-9">
-          <Plus size={14} /> Set
-        </button>
-        <button onClick={() => log.patchEx(we.id, (e) => ({ ...e, sets: [...e.sets, blankSet('drop')] }))} className="chip h-9">
-          <Plus size={14} /> Drop
-        </button>
-        <button
-          onClick={() => log.patchEx(we.id, (e) => ({ ...e, sets: e.sets.slice(0, -1) }))}
-          disabled={!we.sets.length}
-          aria-label="Remove last set"
-          className="chip h-9 px-3 disabled:opacity-30"
-        >
-          <Minus size={14} />
-        </button>
+      <div className="exb">
+        <Press icon="plus" label="One more set" onClick={() => log.patchEx(we.id, (e) => ({ ...e, sets: [...e.sets, blankSet()] }))}>
+          Set
+        </Press>
+        {lastSet && (
+          <Press icon="minus" label={`Remove the last ${KIND_WORD[lastSet.kind].toLowerCase()}`} onClick={() => log.patchEx(we.id, (e) => ({ ...e, sets: e.sets.slice(0, -1) }))}>
+            {LESS_WORD[lastSet.kind]}
+          </Press>
+        )}
+        <Press icon="plus" label="Add a drop set" onClick={() => log.patchEx(we.id, (e) => ({ ...e, sets: [...e.sets, blankSet('drop')] }))}>
+          Drop
+        </Press>
       </div>
     </section>
   )
 }
-
-/** the belt's box: the number sits a little high, over its label */
-const beltCls = 'num h-full w-full min-w-0 rounded-[12px] bg-ink-2 pb-4 text-center text-[22px] tabular-nums placeholder:text-fg-4 focus:outline-none focus:ring-2 focus:ring-fg/30'
-const ROUND = 'grid grid-cols-[24px_minmax(0,1fr)_70px_56px_40px] items-center gap-2'
 
 /**
  * Lifts that go round on one belt and sit next to each other, as one card logged in turns: a round at a time, with
@@ -382,40 +400,25 @@ const ROUND = 'grid grid-cols-[24px_minmax(0,1fr)_70px_56px_40px] items-center g
  * each. A warm-up sits over the round it leads into and a drop set under the round it follows, with a box of their
  * own. How it's laid out is worked out in lib/logging (`beltCard`).
  */
-function RoundsBlock({
-  w,
-  list,
-  total,
+function RoundsCard({
+  lifts,
+  card,
+  above,
   onLift,
 }: {
-  w: World
   /** the lifts, in the workout's order */
-  list: { we: WorkoutExercise; tag?: string; target?: Target; worn: (k: number) => number | undefined }[]
-  /** exercises in the workout, to know when the card is first or last */
-  total: number
+  lifts: Lift[]
+  /** the rounds, who's in each, where the belt is shared, and the warm-ups and drop sets between them */
+  card: BeltCard
+  /** how many exercises the card above has, which moving this one up goes past */
+  above: number
   /** open a lift's page */
   onLift: (id: string) => void
 }) {
   const log = useLog()
-  const bodyKg = bodyKgOf(w)
-  const ids = list.map((l) => l.we.exerciseId).join(' ')
-  const pasts = useMemo(() => ids.split(' ').map((id) => pastOf(w.exerciseById.get(id), w.workouts, bodyKg)), [w.workouts, w.exerciseById, ids, bodyKg])
-  const active = useStore((s) => s.active)
-  const [menu, setMenu] = useState(false)
   const [dropping, setDropping] = useState(false)
-  const lifts = list.flatMap((l, n) => {
-    const ex = w.exerciseById.get(l.we.exerciseId)
-    return ex && l.target ? [{ ...l, ex, target: l.target, past: pasts[n] }] : []
-  })
-  if (lifts.length < 2 || !active) return null
-
-  // the rounds, who's in each, where the belt is shared, and the warm-ups and drop sets between them
-  const card = beltCard(lifts, bodyKg)
   const at = (x: { exercises: WorkoutExercise[] }) => x.exercises.findIndex((e) => e.id === lifts[0].we.id)
-  const first = at(active)
-  const last = first + lifts.length - 1
-  // the card moves as one, and Split gives each lift a card of its own again
-  const move = (d: -1 | 1) => log.update((x) => ({ ...x, exercises: moveCard(x.exercises, at(x), lifts.length, d) }))
+  // the card moves as one, and its link gives each lift a card of its own again
   const split = () => log.update((x) => ({ ...x, exercises: splitCard(x.exercises, at(x), lifts.length, uid) }))
   const mine = (id: string) => lifts.some((l) => l.we.id === id)
   /** the belt for a round, on every lift in it */
@@ -433,180 +436,162 @@ function RoundsBlock({
     const gone = new Set(card.last.map((x) => x.id))
     log.update((x) => ({ ...x, exercises: x.exercises.map((e) => (mine(e.id) ? { ...e, sets: e.sets.filter((s) => !gone.has(s.id)) } : e)) }))
   }
+  const lastKind = card.last.length === 1 ? lifts[card.last[0].n].we.sets.find((s) => s.id === card.last[0].id)?.kind : undefined
+  const lessWord = lastKind === 'drop' || lastKind === 'warmup' ? LESS_WORD[lastKind] : 'Round'
 
-  /** a lift's name over last time's set, its tag first */
-  const who = (n: number, r: Row, button?: boolean) => (
-    <span className="min-w-0">
-      <span className="block truncate text-[14.5px] font-bold leading-5">
-        {lifts[n].tag &&
+  /** a lift's name over last time's set, its tag first: in a round the tag is what a set's number is elsewhere */
+  const who = (l: Lift, r: Row, button?: boolean) => (
+    <span className="m">
+      <b>
+        {l.tag &&
           (button ? (
             <button
-              aria-label={`${lifts[n].ex.name}, ${kindLabel(r.s).toLowerCase()}`}
-              onClick={() => log.patchSet(lifts[n].we.id, r.s.id, { kind: NEXT_KIND[r.s.kind] })}
-              className={`-my-2 mr-[5px] py-2 text-[12px] font-extrabold ${r.best ? 'text-football' : 'text-strength'}`}
+              aria-label={`${l.ex.name}, ${kindLabel(r.s).toLowerCase()}`}
+              onClick={() => log.patchSet(l.we.id, r.s.id, { kind: NEXT_KIND[r.s.kind] })}
+              className={`st -my-3 -ml-2 py-3 pl-2 pr-1 ${r.best ? 'k' : ''}`}
             >
-              {lifts[n].tag}
+              {l.tag}
             </button>
           ) : (
-            <span className="mr-[5px] text-[12px] font-extrabold text-strength">{lifts[n].tag}</span>
+            <i className="st">{l.tag}</i>
           ))}
-        {lifts[n].ex.name}
-      </span>
-      <span className="block truncate text-[12.5px] leading-4 text-fg-3">{lastText(lifts[n].ex, r)}</span>
+        {l.ex.name}
+      </b>
+      <span>{lastText(l.ex, r)}</span>
     </span>
   )
-  const reps = (n: number, r: Row) => (
-    <NumInput label="Reps" value={r.s.reps} placeholder={r.phCount !== undefined ? String(r.phCount) : ''} onChange={(v) => log.patchSet(lifts[n].we.id, r.s.id, { reps: v })} />
+  const reps = (l: Lift, r: Row) => (
+    <NumInput
+      label={`${l.ex.name} reps`}
+      value={r.s.reps}
+      placeholder={r.phCount !== undefined ? String(r.phCount) : ''}
+      onChange={(v) => log.patchSet(l.we.id, r.s.id, { reps: v })}
+    />
   )
-  const weight = (n: number, r: Row) => (
-    <NumInput label="Weight in kg" decimal value={r.s.kg} placeholder={weightHint(lifts[n].ex, r)} onChange={(v) => log.patchSet(lifts[n].we.id, r.s.id, { kg: v })} />
+  const weight = (l: Lift, r: Row) => (
+    <NumInput label={`${l.ex.name} weight in kg`} decimal value={r.s.kg} placeholder={weightHint(l.ex, r)} onChange={(v) => log.patchSet(l.we.id, r.s.id, { kg: v })} />
   )
   /** a warm-up or a drop set: a row of its own, with its own weight */
   const extra = ({ n, r }: Turn) => (
-    <div key={r.s.id} className={`${ROUND} py-[5px]`}>
-      <button
-        aria-label={kindLabel(r.s)}
-        onClick={() => log.patchSet(lifts[n].we.id, r.s.id, { kind: NEXT_KIND[r.s.kind] })}
-        className={`num h-10 text-left text-[16.5px] ${labelTone(r)}`}
-      >
+    <div key={r.s.id} className={`sr ${r.s.done ? 'done' : ''}`}>
+      <button aria-label={kindLabel(r.s)} onClick={() => log.patchSet(lifts[n].we.id, r.s.id, { kind: NEXT_KIND[r.s.kind] })} className={`sn ${labelTone(r)}`}>
         {r.label}
       </button>
-      {who(n, r)}
-      {weight(n, r)}
-      {reps(n, r)}
+      {who(lifts[n], r)}
+      {weight(lifts[n], r)}
+      {reps(lifts[n], r)}
       <Tick r={r} onClick={() => log.tick(lifts[n].ex, lifts[n].we.id, r)} />
     </div>
   )
-  /** a round: its lifts in turn, and the belt beside them */
+  /** a round: the belt, typed once, beside its lifts in turn */
   const round = (k: number) => {
     const turns = card.turns(k)
     const one = card.shared(k)
     return (
-      <div className={`${ROUND} py-[5px]`}>
-        <span
-          className={`num self-start text-[16.5px] leading-10 ${turns.every((t) => t.r.s.done) ? 'text-fg' : 'text-fg-3'}`}
-          style={{ gridColumn: 1, gridRow: `1 / span ${turns.length}` }}
-        >
-          {k + 1}
-        </span>
+      <div className={`rd ${one ? '' : 'own'}`}>
+        <span className={`sn ${turns.every((t) => t.r.s.done) ? 'on' : ''}`}>{k + 1}</span>
         {one && (
-          <span className="relative self-stretch" style={{ gridColumn: 3, gridRow: `1 / span ${turns.length}` }}>
-            <NumInput
-              label="Weight on the belt in kg"
-              decimal
-              value={card.on(k)}
-              placeholder={weightHint(lifts[turns[0].n].ex, turns[0].r)}
-              onChange={(v) => setBelt(k, v)}
-              className={beltCls}
-            />
-            <span className="pointer-events-none absolute inset-x-0 bottom-2.5 text-center text-[11px] font-semibold leading-none text-fg-4">belt</span>
-          </span>
+          <label className="bb">
+            <NumInput label="Weight on the belt in kg" decimal value={card.on(k)} placeholder={weightHint(lifts[turns[0].n].ex, turns[0].r)} onChange={(v) => setBelt(k, v)} />
+            <small>belt</small>
+          </label>
         )}
-        {turns.map(({ n, r }, j) => (
-          <Fragment key={r.s.id}>
-            <span className="min-w-0" style={{ gridColumn: 2, gridRow: j + 1 }}>
-              {who(n, r, true)}
-            </span>
-            {!one && <span style={{ gridColumn: 3, gridRow: j + 1 }}>{weight(n, r)}</span>}
-            <span style={{ gridColumn: 4, gridRow: j + 1 }}>{reps(n, r)}</span>
-            <span className="flex" style={{ gridColumn: 5, gridRow: j + 1 }}>
+        <div className="rl">
+          {turns.map(({ n, r }) => (
+            <div key={r.s.id} className={r.s.done ? 'done' : undefined}>
+              {who(lifts[n], r, true)}
+              {!one && weight(lifts[n], r)}
+              {reps(lifts[n], r)}
               <Tick r={r} onClick={() => log.tick(lifts[n].ex, lifts[n].we.id, r)} />
-            </span>
-          </Fragment>
-        ))}
+            </div>
+          ))}
+        </div>
       </div>
     )
   }
 
   return (
-    <section className="tile">
-      <div className="flex items-start gap-2">
-        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-          {lifts.map((l) => (
-            <h3 key={l.we.id} className="display flex items-baseline gap-2 text-[20px] font-extrabold leading-tight">
-              {l.tag && <span className="pill shrink-0 self-center font-sans [--p:var(--strength)]">{l.tag}</span>}
-              <button onClick={() => onLift(l.ex.id)} className="press min-w-0 truncate text-left">
+    <section className="ex">
+      <header>
+        <div>
+          <div className="exn flex-wrap gap-x-[18px]">
+            {lifts.map((l) => (
+              <button key={l.we.id} onClick={() => onLift(l.ex.id)} className="flex items-center gap-2 text-left">
+                {l.tag && <i className="st">{l.tag}</i>}
                 {l.ex.name}
               </button>
-              <MoveNote t={l.target} className="font-sans text-[13px] tracking-normal" />
-            </h3>
+            ))}
+          </div>
+          {lifts.map((l) => (
+            <span key={l.we.id}>
+              {l.tag && <i className="st mr-1.5">{l.tag}</i>}
+              {aim(l)}
+            </span>
           ))}
         </div>
-        <button aria-label="Superset options" onClick={() => setMenu((m) => !m)} className={`round h-9 w-9 ${menu ? 'round-on' : 'text-fg-3'}`}>
-          <MoreHorizontal size={18} />
-        </button>
-      </div>
-      <AnimatePresence initial={false}>
-        {menu && (
-          <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
-            <div className="mt-3 grid grid-cols-3 gap-2">
-              <button disabled={first === 0} onClick={() => move(-1)} className="chip h-9 justify-center disabled:opacity-30">
-                <ArrowUp size={14} /> Up
-              </button>
-              <button disabled={last === total - 1} onClick={() => move(1)} className="chip h-9 justify-center disabled:opacity-30">
-                <ArrowDown size={14} /> Down
-              </button>
-              <button onClick={split} className="chip h-9 justify-center">
-                <Link2Off size={14} /> Split
-              </button>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+        <div className="flex flex-none">
+          {above > 0 && (
+            <button className="mv" aria-label={`Move ${lifts.map((l) => l.ex.name).join(' and ')} up`} onClick={() => log.up(lifts[0].we.id, lifts.length, above)}>
+              <Glyph name="up" size={18} />
+            </button>
+          )}
+          <button className="x text-hue-2" aria-label="Give each its own card" onClick={split}>
+            <Glyph name="link" size={18} />
+          </button>
+        </div>
+      </header>
 
-      <div className={`mt-4 ${ROUND} pb-1 text-[12px] font-semibold text-fg-3`}>
+      <div className="rd hdr">
         <span>Set</span>
-        <span>{lifts.every((l) => pastLabel(l.past) !== 'Last time') ? 'Week’s best' : 'Last time'}</span>
-        <span className="text-center">+ kg</span>
-        <span className="text-center">reps</span>
         <span />
+        <div>
+          <span>{lifts.every((l) => pastLabel(l.past) !== 'Last time') ? 'Week’s best' : 'Last time'}</span>
+          <span>Reps</span>
+          <span />
+        </div>
       </div>
 
       {/* a warm-up sits over the round it leads into, a drop set under the round it follows */}
-      <div className="list">
-        {card.drops[0].length > 0 && <div>{card.drops[0].map(extra)}</div>}
-        {Array.from({ length: card.rounds }, (_, k) => (
-          <div key={k} className="py-1 first:pt-0">
-            {card.warmups[k].map(extra)}
-            {round(k)}
-            {card.drops[k + 1].map(extra)}
-          </div>
-        ))}
-        {card.warmups[card.rounds].length > 0 && <div className="py-1">{card.warmups[card.rounds].map(extra)}</div>}
-      </div>
+      {card.drops[0].map(extra)}
+      {Array.from({ length: card.rounds }, (_, k) => (
+        <Fragment key={k}>
+          {card.warmups[k].map(extra)}
+          {round(k)}
+          {card.drops[k + 1].map(extra)}
+        </Fragment>
+      ))}
+      {card.warmups[card.rounds].map(extra)}
 
-      <div className="mt-2 flex items-center gap-2">
-        <button onClick={addRound} className="chip h-9">
-          <Plus size={14} /> Set
-        </button>
-        <button onClick={() => setDropping((d) => !d)} aria-expanded={dropping} className={`chip h-9 ${dropping ? 'chip-on' : ''}`}>
-          <Plus size={14} /> Drop
-        </button>
-        <button onClick={removeLast} disabled={!card.last.length} aria-label="Remove last set" className="chip h-9 px-3 disabled:opacity-30">
-          <Minus size={14} />
-        </button>
-      </div>
-      <AnimatePresence initial={false}>
-        {dropping && (
-          <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
-            {/* which lift the drop set is for */}
-            <div className="mt-2 flex flex-wrap gap-2">
-              {lifts.map((l) => (
-                <button
-                  key={l.we.id}
-                  onClick={() => {
-                    log.patchEx(l.we.id, (e) => ({ ...e, sets: [...e.sets, blankSet('drop')] }))
-                    setDropping(false)
-                  }}
-                  className="chip h-9"
-                >
-                  {l.ex.name}
-                </button>
-              ))}
-            </div>
-          </motion.div>
+      <div className="exb">
+        <Press icon="plus" label="One more round" onClick={addRound}>
+          Round
+        </Press>
+        {card.last.length > 0 && (
+          <Press icon="minus" label={`Remove the last ${lessWord.toLowerCase()}`} onClick={removeLast}>
+            {lessWord}
+          </Press>
         )}
-      </AnimatePresence>
+        <Press icon="plus" label="Add a drop set" className={dropping ? 'on' : ''} onClick={() => setDropping((d) => !d)}>
+          Drop
+        </Press>
+      </div>
+      {/* which lift the drop set is for */}
+      {dropping && (
+        <div className="exb">
+          {lifts.map((l) => (
+            <Press
+              key={l.we.id}
+              onClick={() => {
+                log.patchEx(l.we.id, (e) => ({ ...e, sets: [...e.sets, blankSet('drop')] }))
+                setDropping(false)
+              }}
+            >
+              {l.tag && <i className="st">{l.tag}</i>}
+              {l.ex.name}
+            </Press>
+          ))}
+        </div>
+      )}
     </section>
   )
 }
@@ -664,45 +649,50 @@ function FinishSheet({ open, onClose }: { open: boolean; onClose: () => void }) 
   }
 
   return (
-    <Sheet open={open} onClose={onClose} title={active.name}>
+    <Sheet open={open} onClose={onClose} title={active.name} hue="lift">
       {/* the sets that will be saved: unticked ones are left out */}
-      <div className="-mt-1 text-[13.5px] font-medium text-fg-3">
+      <p className="under l tabular-nums">
         {done < total ? `${done} of ${total}` : done} {total === 1 ? 'set' : 'sets'}
-        {bests > 0 && <span className="font-bold text-football"> · {bests === 1 ? '1 best' : `${bests} bests`}</span>}
-      </div>
+        {bests > 0 && <i className="new float-right not-italic">{bests === 1 ? '1 best' : `${bests} bests`}</i>}
+      </p>
 
-      <div className="label mb-2.5 mt-6">How did it feel?</div>
+      <div className="lab">How did it feel?</div>
       <Segmented value={srpe} options={EFFORT} onChange={setSrpe} />
 
       {routine && changes.length > 0 && (
-        <div className="mt-4 rounded-[18px] bg-ink-2 px-4 py-3.5">
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-[15px] font-bold leading-5">Keep the changes in {routine.name}</span>
-            <Toggle on={keep} onChange={setKeep} label={`Keep the changes in ${routine.name}`} />
-          </div>
-          <div className={`mt-2.5 flex flex-col gap-1.5 transition-opacity duration-200 ${keep ? '' : 'opacity-40'}`}>
+        <>
+          <Rows className="gap">
+            <div className="row">
+              <span className="m">
+                <b>Keep the changes in {routine.name}</b>
+              </span>
+              <Toggle on={keep} onChange={setKeep} label={`Keep the changes in ${routine.name}`} />
+            </div>
+          </Rows>
+          <div className={`chg ${keep ? '' : 'off'}`}>
             {changes.map((c) => (
-              <div key={c.exerciseId + (c.removed ? '-' : '')} className="flex items-baseline justify-between gap-3">
-                <span className="min-w-0 truncate text-[14px] text-fg-2">{w.exerciseById.get(c.exerciseId)?.name ?? 'Exercise'}</span>
-                <span className="shrink-0 text-[13.5px] font-bold">{changeText(c)}</span>
+              <div key={c.exerciseId + (c.removed ? '-' : '')}>
+                <span>{w.exerciseById.get(c.exerciseId)?.name ?? 'Exercise'}</span>
+                <b>{changeText(c)}</b>
               </div>
             ))}
           </div>
-        </div>
+        </>
       )}
 
-      <button onClick={save} disabled={!done} className="btn-primary mt-5 w-full disabled:opacity-40">
+      <Lit ctr className="gap2" disabled={!done} onClick={save}>
         Save workout
-      </button>
-      <button onClick={bin} className={`press mt-2 h-11 w-full rounded-full text-[14px] font-semibold ${sure ? 'bg-bad text-ink-0' : 'text-fg-3'}`}>
+      </Lit>
+      <Quiet bad={sure} onClick={bin}>
         {sure ? 'Tap again to discard' : 'Discard workout'}
-      </button>
+      </Quiet>
     </Sheet>
   )
 }
 
-/** Floats just above the tab bar while a workout is minimised: a graphite tile whose track fills as the sets get ticked. */
+/** A workout minimised: a line just above the tab bar with its object turning, its name and how far it's got. A tap brings the logger back. */
 export function MiniWorkoutBar() {
+  const w = useWorld()
   const active = useStore((s) => s.active)
   const open = useUi((s) => s.workoutOpen)
   const setOpen = useUi((s) => s.setWorkoutOpen)
@@ -710,22 +700,15 @@ export function MiniWorkoutBar() {
   const done = active.exercises.reduce((a, we) => a + working(we).filter((s) => s.done).length, 0)
   const total = active.exercises.reduce((a, we) => a + working(we).length, 0)
   return (
-    <div className="kb-hide gutter pointer-events-none fixed inset-x-0 bottom-[calc(var(--tabbar-gap)+var(--tabbar-h)+8px)] z-40">
-      <button onClick={() => setOpen(true)} className="press pointer-events-auto relative mx-auto block w-full max-w-app overflow-hidden rounded-[22px] bg-ink-2 text-left">
-        <span className="absolute inset-x-4 bottom-1.5 h-[3px] overflow-hidden rounded-full bg-fg/10">
-          <span className="block h-full rounded-full bg-strength transition-[width] duration-500" style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
+    <button onClick={() => setOpen(true)} aria-label={`Back to ${active.name}: ${done} of ${total} sets`} className="mini kb-hide h-lift">
+      <Sprite name={workoutObject(w, active.routineId)} size={44} />
+      <span className="m">
+        <b>{active.name}</b>
+        <span className="tabular-nums">
+          {done} of {total} sets
         </span>
-        <span className="flex h-14 items-center gap-3 px-4">
-          <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-bad" />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-[15px] font-bold leading-tight">{active.name}</span>
-            <span className="meta mt-0.5 block">
-              {done} of {total} sets
-            </span>
-          </span>
-          <ChevronUp size={18} className="text-fg-3" />
-        </span>
-      </button>
-    </div>
+      </span>
+      <Glyph name="up" size={22} />
+    </button>
   )
 }

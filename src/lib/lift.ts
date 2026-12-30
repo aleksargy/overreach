@@ -1009,15 +1009,15 @@ export const setsOf = (t: Target, sets: number): Target['perSet'] => Array.from(
 const BAR_FLOOR = 0.75
 
 /**
- * Sets as bars: how tall each is drawn against the heaviest (1 at it, 0 at three quarters of it or under) and whether
- * it's at that weight, the working one. Weight added to you counts with your body weight, so a pyramid's steps are as
- * big as they are to lift. With nothing to load, or no weight yet, the sets are level.
+ * Sets as bars: how tall each is drawn against the heaviest (1 at it, 0 at three quarters of it or under). Weight
+ * added to you counts with your body weight, so a pyramid's steps are as big as they are to lift. With nothing to
+ * load, or no weight yet, the sets are level.
  */
-export function barsOf(ex: Pick<Exercise, 'kind'>, sets: { kg?: number }[], bodyKg = 0): { rise: number; top: boolean }[] {
+export function barsOf(ex: Pick<Exercise, 'kind'>, sets: { kg?: number }[], bodyKg = 0): number[] {
   const body = ex.kind === 'weighted-bodyweight' ? bodyKg : 0
   const loads = sets.map((s) => (loaded(ex) ? (s.kg ?? 0) + body : 0))
   const most = Math.max(0, ...loads)
-  return loads.map((l) => ({ rise: most > 0 ? Math.min(1, Math.max(0, (l / most - BAR_FLOOR) / (1 - BAR_FLOOR))) : 1, top: l === most }))
+  return loads.map((l) => (most > 0 ? Math.min(1, Math.max(0, (l / most - BAR_FLOOR) / (1 - BAR_FLOOR))) : 1))
 }
 
 /** One exercise of a session, drawn: a bar for each set that counts, and whether that set was a new best. */
@@ -1025,7 +1025,7 @@ export interface LiftBars {
   /** the logged exercise's own id */
   id: string
   exerciseId: string
-  bars: { rise: number; top: boolean; best: boolean }[]
+  bars: { rise: number; best: boolean }[]
 }
 
 /**
@@ -1041,7 +1041,7 @@ export function sessionBars(w: Workout, all: Workout[], exercises: Map<string, E
       .filter((h) => h.date < w.start)
       .flatMap((h) => h.sets)
     const bests = bestSets(ex, we.sets, before)
-    return [{ id: we.id, exerciseId: ex.id, bars: barsOf(ex, sets, bodyKg).map((b, i) => ({ ...b, best: bests.has(sets[i].id) })) }]
+    return [{ id: we.id, exerciseId: ex.id, bars: barsOf(ex, sets, bodyKg).map((rise, i) => ({ rise, best: bests.has(sets[i].id) })) }]
   })
 }
 

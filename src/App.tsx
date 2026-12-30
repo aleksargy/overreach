@@ -1,8 +1,8 @@
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
-import { useEffect } from 'react'
-import { createBrowserRouter, createMemoryRouter, Navigate, RouterProvider, ScrollRestoration, useLocation, useOutlet, type RouteObject } from 'react-router'
-import { TabBar } from './components/TabBar'
-import { APP_NAME } from './config'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createBrowserRouter, createMemoryRouter, Navigate, RouterProvider, ScrollRestoration, useLocation, useNavigationType, useOutlet, type RouteObject } from 'react-router'
+import { Boot } from './components/light/Boot'
+import { TabBar, TABS } from './components/TabBar'
 import { refresh } from './data/api'
 import { useStore } from './data/store'
 import { useUi } from './data/ui'
@@ -11,13 +11,14 @@ import { LogBodySheet } from './screens/body/LogBodySheet'
 import { ActivityScreen } from './screens/feed/ActivityScreen'
 import { FeedScreen } from './screens/feed/FeedScreen'
 import { FootballScreen } from './screens/football/FootballScreen'
+import { KitScreen } from './screens/football/KitScreen'
 import { LogMatchSheet } from './screens/football/LogMatchSheet'
 import { MatchReportScreen } from './screens/football/MatchReportScreen'
+import { PlayerScreen } from './screens/football/PlayerScreen'
 import { RatingReveal } from './screens/football/RatingReveal'
 import { RunScreen } from './screens/run/RunScreen'
 import { GhostScreen } from './screens/run/GhostScreen'
 import { RunMapScreen } from './screens/run/RunMapScreen'
-import { ViennaScreen } from './screens/run/ViennaScreen'
 import { RaceReportScreen } from './screens/run/RaceReportScreen'
 import { ExerciseScreen } from './screens/lift/ExerciseScreen'
 import { ExerciseSheet, PickExerciseSheet } from './screens/lift/ExerciseSheets'
@@ -38,12 +39,13 @@ const routes: RouteObject[] = [
       { path: '/', element: <TodayScreen /> },
       { path: '/run', element: <RunScreen /> },
       { path: '/run/map', element: <RunMapScreen /> },
-      { path: '/run/vienna', element: <ViennaScreen /> },
       { path: '/race/:id', element: <RaceReportScreen /> },
       { path: '/ghost/:id', element: <GhostScreen /> },
       { path: '/feed', element: <FeedScreen /> },
       { path: '/activity/:id', element: <ActivityScreen /> },
       { path: '/football', element: <FootballScreen /> },
+      { path: '/football/player', element: <PlayerScreen /> },
+      { path: '/football/kit', element: <KitScreen /> },
       { path: '/match/:id', element: <MatchReportScreen /> },
       { path: '/lift', element: <LiftScreen /> },
       { path: '/lift/workout/:id', element: <RoutineScreen /> },
@@ -64,27 +66,56 @@ const routes: RouteObject[] = [
 // so it keeps history in memory. Only a bare #token survives the frame, so
 // #run, #football, #body, #feed, #lift, #prefs or #help picks the first screen.
 const PREVIEW_START: Record<string, string> = { run: '/run', feed: '/feed', football: '/football', lift: '/lift', body: '/body', prefs: '/settings', help: '/help' }
-const router = import.meta.env.VITE_PREVIEW === '1' ? createMemoryRouter(routes, { initialEntries: [PREVIEW_START[location.hash.slice(1)] ?? '/'] }) : createBrowserRouter(routes)
+const preview = import.meta.env.VITE_PREVIEW === '1'
+// a typed address with a slash at the end is the same screen, and the tabs go by the one without
+if (!preview && /.\/$/.test(location.pathname)) history.replaceState(history.state, '', location.pathname.replace(/\/+$/, '') + location.search + location.hash)
+const router = preview ? createMemoryRouter(routes, { initialEntries: [PREVIEW_START[location.hash.slice(1)] ?? '/'] }) : createBrowserRouter(routes)
 
 export function App() {
   return (
     <MotionConfig reducedMotion="user">
       <RouterProvider router={router} />
+      <Boot />
     </MotionConfig>
   )
+}
+
+/** the five tabs' own screens: everything else is pushed over one of them */
+const TAB_PATHS = new Set(TABS.map((t) => t.to))
+
+/**
+ * A screen, and how it arrives: settled as it comes up and kept while it's there. A pick on it (a workout under the
+ * ring, the feed's filter) or a second tap on its tab goes somewhere too, but the screen hasn't arrived again.
+ */
+function Arriving({ how, children }: { how: string; children: ReactNode }) {
+  const [came] = useState(how)
+  return <main className={came}>{children}</main>
 }
 
 function Shell() {
   const hydrated = useStore((s) => s.hydrated)
   const loc = useLocation()
+  const type = useNavigationType()
   const outlet = useOutlet()
   const active = useStore((s) => !!s.active)
   const workoutOpen = useUi((s) => s.workoutOpen)
   const mini = active && !workoutOpen
-
-  // Screens pad their bottom by this so the minimised workout bar never covers content.
+  const tab = TAB_PATHS.has(loc.pathname)
+  // the first screen rises into place like a tab's, whatever it is
+  const first = useRef(true)
+  const arrival = type === 'POP' && !first.current ? 'in-pop' : tab || first.current ? 'enter' : 'in-push'
   useEffect(() => {
-    document.documentElement.style.setProperty('--mini-h', mini ? '64px' : '0px')
+    if (hydrated) first.current = false
+  }, [hydrated, loc.pathname])
+
+  // On a pushed screen the tab bar is away, and nothing keeps room for it.
+  useLayoutEffect(() => {
+    document.documentElement.toggleAttribute('data-deep', !tab)
+  }, [tab])
+
+  // Screens pad their bottom by this so the minimised workout never covers content.
+  useEffect(() => {
+    document.documentElement.style.setProperty('--mini-h', mini ? '62px' : '0px')
   }, [mini])
 
   // Pick up new Garmin data when the app opens or comes back to the foreground.
@@ -101,12 +132,17 @@ function Shell() {
     return () => document.removeEventListener('visibilitychange', go)
   }, [hydrated])
 
-  if (!hydrated) return <Splash />
+  // until what's saved on the phone has been read there's only the dark, which the start-up plays over
+  if (!hydrated) return null
   return (
     <>
-      <motion.main key={loc.pathname} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.26, ease: [0.2, 0.8, 0.2, 1] }}>
+      {TABS.map((t) => (
+        <div key={t.hue} className={`fog h-${t.hue}`} />
+      ))}
+      <Arriving key={loc.pathname} how={arrival}>
         {outlet}
-      </motion.main>
+      </Arriving>
+      <div className={mini ? 'foot kb-hide up' : 'foot kb-hide'} />
       <MiniWorkoutBar />
       <TabBar />
       <LogSheet />
@@ -122,49 +158,35 @@ function Shell() {
   )
 }
 
-function Splash() {
-  return (
-    <div className="fixed inset-0 grid place-items-center bg-ink-0">
-      <div className="flex flex-col items-center gap-5">
-        <span className="display text-[30px] font-extrabold leading-none">{APP_NAME}</span>
-        <span className="relative h-1 w-20 overflow-hidden rounded-full bg-fg/15">
-          <span className="absolute inset-y-0 left-0 w-1/2 animate-[load_1s_ease-in-out_infinite] rounded-full bg-fg" />
-        </span>
-      </div>
-    </div>
-  )
-}
-
+/** A word from the app, over the tabs for a moment: what was just done, and Undo where it can be. */
 function Toast() {
   const toast = useUi((s) => s.toast)
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-[var(--edge)] z-[70] flex justify-center px-4">
-      <AnimatePresence>
-        {toast && (
-          <motion.div
-            key={toast.id}
-            role="status"
-            className={`flex items-center gap-3 rounded-full bg-fg pl-4 text-[14px] font-bold text-ink-0 ${toast.undo ? 'py-1.5 pr-1.5' : 'py-2.5 pr-4'}`}
-            initial={{ opacity: 0, y: -12, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -8 }}
-            transition={{ type: 'spring', stiffness: 500, damping: 34 }}
-          >
-            {toast.text}
-            {toast.undo && (
-              <button
-                onClick={() => {
-                  toast.undo?.()
-                  useUi.setState({ toast: null })
-                }}
-                className="press pointer-events-auto h-8 rounded-full bg-ink-0 px-3.5 text-[13.5px] font-bold text-fg"
-              >
-                Undo
-              </button>
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
+    <AnimatePresence>
+      {toast && (
+        <motion.div
+          key={toast.id}
+          role="status"
+          className="toast"
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0 }}
+          transition={{ type: 'spring', stiffness: 500, damping: 34 }}
+        >
+          {toast.text}
+          {toast.undo && (
+            <button
+              className="press"
+              onClick={() => {
+                toast.undo?.()
+                useUi.setState({ toast: null })
+              }}
+            >
+              Undo
+            </button>
+          )}
+        </motion.div>
+      )}
+    </AnimatePresence>
   )
 }

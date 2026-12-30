@@ -5,9 +5,10 @@ import { SAMPLE_PROGRAMME, SAMPLE_ROUTINES, exercisesOf } from './exercises'
 import { SAMPLE_PROFILE, buildSample, sampleStreamFor, type SampleData } from './sample'
 import { useStore } from './store'
 import type { Activity, BodyEntry, Daily, Exercise, GarminActivity, Match, Profile, Programme, Routine, Stream, TabKey, Workout } from './types'
-import { analyseFootball, gamesToRate, isGame, markTraining, usualFormatAt, withWatchLines, type FootballAnalysis } from '../lib/football'
+import { analyseFootball, gamesToRate, isGame, markTraining, withWatchLines, type FootballAnalysis } from '../lib/football'
 import { byEquipment, currentProgramme, liftSummary, mondayOf, withHabits } from '../lib/lift'
 import { isoDay } from '../lib/format'
+import { withObjects } from '../lib/objects'
 import { loadModel, srpeLoad, trimp, zoneBounds, zoneSecondsFromAvg, type LoadModel } from '../lib/load'
 import { runModel, type RunModel } from '../lib/running'
 import { nextOccurrence, recurringSlots, type Slot } from '../lib/schedule'
@@ -40,11 +41,13 @@ export interface World {
   shows: (tab: TabKey) => boolean
   /** the one thing worth a look in each part of the app, when there is one; `today` is the rarest of them all, from the tabs you show */
   news: { today?: Standout; recovery?: Standout; run?: Standout; lift?: Standout; football?: Standout; body?: Standout }
-  slots: Slot[]
   next: Upcoming | null
   nextFootball: Upcoming | null
   unrated: Activity[]
 }
+
+/** The sample lifter's workouts with an object each, taken among themselves so that your own workouts beside them can't change which one they turn. */
+const SAMPLE_WORKOUTS = withObjects(SAMPLE_ROUTINES)
 
 let sampleCache: { key: string; data: SampleData } | null = null
 let worldCache: { day: string; inputs: unknown[]; world: World } | null = null
@@ -100,12 +103,10 @@ export interface Upcoming {
   slot: Slot
   at: Date
   label: string
-  /** football: the format usually played then */
-  format?: number
 }
 
-/** The soonest of your usual slots, optionally only those matching `pick`. Football says which format you usually play then. */
-function upcoming(slots: Slot[], now: Date, matches: Match[], pick: (s: Slot) => boolean = () => true): Upcoming | null {
+/** The soonest of your usual slots, optionally only those matching `pick`. */
+function upcoming(slots: Slot[], now: Date, pick: (s: Slot) => boolean = () => true): Upcoming | null {
   let next: Upcoming | null = null
   for (const slot of slots) {
     if (!pick(slot)) continue
@@ -113,10 +114,8 @@ function upcoming(slots: Slot[], now: Date, matches: Match[], pick: (s: Slot) =>
     if (next && at >= next.at) continue
     const days = differenceInCalendarDays(at, now)
     const when = days === 0 ? (at.getHours() >= 18 ? 'tonight' : 'today') : days === 1 ? 'tomorrow' : format(at, 'EEEE')
-    const game = slot.sport === 'football' && !slot.training
-    const fmt = game ? (usualFormatAt(at, matches) ?? (Number(slot.kind) || undefined)) : undefined
-    const what = slot.training ? 'training' : game ? (fmt ? `${fmt}-a-side` : 'football') : (SPORT_PLAN[slot.sport] ?? slot.sport)
-    next = { slot, at, label: `${what} ${when}`, format: fmt }
+    const what = slot.training ? 'training' : (SPORT_PLAN[slot.sport] ?? slot.sport)
+    next = { slot, at, label: `${what} ${when}` }
   }
   return next
 }
@@ -199,8 +198,8 @@ export function useWorld(): World {
     const load = loadModel(activities, 84, now)
     const slots = recurringSlots(activities, now)
 
-    const next = upcoming(slots, now, matches)
-    const nextFootball = upcoming(slots, now, matches, (s) => s.sport === 'football' && !s.training)
+    const next = upcoming(slots, now)
+    const nextFootball = upcoming(slots, now, (s) => s.sport === 'football' && !s.training)
 
     const unrated = gamesToRate(activities, (id) => matchByActivity.has(id), s.skipped, now)
 
@@ -238,14 +237,13 @@ export function useWorld(): World {
       exercises: exercises.map((e) => exerciseById.get(e.id) ?? e),
       exerciseById,
       // your own list starts empty; on sample data the sample lifter's workouts fill in, yours over theirs
-      routines: demo ? [...SAMPLE_ROUTINES.filter((r) => !s.routines.some((x) => x.id === r.id)), ...s.routines] : s.routines,
+      routines: demo ? [...SAMPLE_WORKOUTS.filter((r) => !s.routines.some((x) => x.id === r.id)), ...s.routines] : s.routines,
       programmes,
       programme,
       body,
       analyses: sample?.analyses ?? new Map(),
       load,
       news,
-      slots,
       next,
       nextFootball,
       unrated,

@@ -1,8 +1,8 @@
-<img src="public/favicon.svg" width="88" alt="">
+<img src="public/icons/icon-192.png" width="88" alt="">
 
 # Overreach
 
-A personal training app for one person. It pulls runs, football, rides, swims and watch health data from Garmin, adds a match log and a strength logger, and turns it all into analysis Garmin Connect doesn't do: an aerobic engine, critical speed with race predictions, what hills, heat and last night's football cost you, match ratings and a player card. It runs on Netlify and lives on an iPhone home screen. The name is a placeholder.
+A personal training app for one person. It pulls runs, football, rides, swims and watch health data from Garmin, adds a match log and a strength logger, and turns it all into what Garmin Connect doesn't do: an aerobic engine, ghosts of your earlier runs, every run on one map, match ratings with a player of your own, and what to lift next. It runs on Netlify and lives on an iPhone home screen. The name is a placeholder.
 
 ## How it works
 
@@ -107,14 +107,14 @@ GitHub Actions does the deploying, so a deploy only happens after the checks pas
 - **The Netlify token expires** on the date you chose. Make a new one and run `gh secret set NETLIFY_AUTH_TOKEN` again.
 - **Your data:** what you type is copied to the server a few seconds after each change. Settings, Export a backup gives you a file as well, and Restore from a backup adds one back.
 - **Dependabot** opens one grouped update a month. Merge it when `check` passes.
-- **Vienna's streets** for fog of war are a copy, in `src/data/vienna.txt`. Run `node scripts/vienna.mjs` now and then to bring them up to date from OpenStreetMap and the city's open data, and commit the file.
+- **Vienna's streets**, which the run map draws under your runs close in, are a copy, in `src/data/vienna.txt`. Run `node scripts/vienna.mjs` now and then to bring them up to date from OpenStreetMap and the city's open data, and commit the file.
 
 ## Map data
 
 - Country lines: [Natural Earth](https://www.naturalearthdata.com/), public domain (`src/data/countries.txt` and `src/data/countries-10m/`, from `scripts/countries.mjs`).
 - The run map's coast and borders close in: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, under the Open Database License (fetched by the server through the Overpass API during sync, kept in Blobs as `coast/<cell>`, and credited on the map while they're drawn).
 - Vienna's streets: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, under the Open Database License (`src/data/vienna.txt`, from `scripts/vienna.mjs` through the Overpass API).
-- Vienna's districts: Stadt Wien – [data.wien.gv.at](https://data.wien.gv.at), CC BY 4.0 (in the same file).
+- Vienna's districts: Stadt Wien – [data.wien.gv.at](https://data.wien.gv.at), CC BY 4.0 (in the same file, which cuts each street where it crosses into another district; the app itself no longer reads them).
 
 ## Working on it
 

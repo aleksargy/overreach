@@ -8,7 +8,6 @@ export interface Slot {
   hour: number
   minute: number
   count: number
-  kind?: string
   /** football you train at, not a game */
   training?: boolean
 }
@@ -40,7 +39,6 @@ export function recurringSlots(activities: Activity[], now = new Date()): Slot[]
       hour: Math.floor(at / 60) % 24,
       minute: at % 60,
       count: list.length,
-      kind: list[0].a.kind,
       training: list[0].a.training,
     })
   }

@@ -32,6 +32,12 @@ export function swimPace(mps?: number): string {
   return `${Math.floor(s / 60)}:${pad(Math.round(s % 60) % 60)}`
 }
 
+/** A reading as its number and its unit, for where the two are set apart: "66 ms" is "66" and "ms", "19:33" has no unit. */
+export function numAndUnit(said: string): [num: string, unit: string] {
+  const at = said.indexOf(' ')
+  return at < 0 ? [said, ''] : [said.slice(0, at), said.slice(at + 1)]
+}
+
 export const kmh = (mps?: number) => (mps ? mps * 3.6 : 0)
 
 export function km(m?: number, dp = 2): string {
@@ -49,8 +55,6 @@ export function signed(x: number, dp = 1): string {
   const v = x.toFixed(dp)
   return x > 0 ? `+${v}` : x < 0 ? `−${v.slice(1)}` : v
 }
-
-export const thousands = (n: number) => Math.round(n).toLocaleString('en-GB')
 
 export function dayLabel(iso: string, now = new Date()): string {
   const d = parseISO(iso)

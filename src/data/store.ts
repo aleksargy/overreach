@@ -6,6 +6,7 @@ import { backupOf, merge, withoutStarters, type Backup } from '../lib/backup'
 import { isoDay } from '../lib/format'
 import { withPoints } from '../lib/football'
 import { baseId, doneWith, openRun, withEquipment } from '../lib/lift'
+import { freeObject, withObjects } from '../lib/objects'
 import { uid } from '../lib/rng'
 import type { BodyEntry, Daily, Equipment, Exercise, GarminActivity, LiftGoal, Match, Profile, Programme, Routine, SetEntry, SyncState, Workout } from './types'
 
@@ -15,9 +16,9 @@ export interface UserData {
    * 2: matches have points (what went well and badly) instead of moments. 3: your workouts start empty, without
    * the four starters. 4: a phone that hasn't synced starts blank (sync mode 'off'), and sample data is the Demo switch.
    * 5: programmes. 6: every logged exercise says what it was done with (`withEquipment`). 7: football sessions you
-   * said were training.
+   * said were training. 8: each workout has an object of its own (`withObjects`).
    */
-  version: 7
+  version: 8
   profile: Profile
   matches: Match[]
   hiddenMatchIds: string[]
@@ -47,7 +48,7 @@ export interface GarminCache {
 const START_DEMO = !!import.meta.env && (import.meta.env.VITE_PREVIEW === '1' || import.meta.env.VITE_DEMO === '1')
 
 const EMPTY: UserData = {
-  version: 7,
+  version: 8,
   // the sample athlete's heart rates until the watch says otherwise, but no name: it's yours to give
   profile: { ...SAMPLE_PROFILE, name: '' },
   matches: [],
@@ -152,11 +153,12 @@ async function save(key: string, value: unknown) {
 export function upgrade(u: UserData): UserData {
   return {
     ...u,
-    version: 7,
+    version: 8,
     matches: (u.matches ?? []).map(withPoints),
     // before 6 a session didn't say what each exercise was done with: it takes what the exercise is on now
     workouts: withEquipment(u.workouts ?? [], new Map(exercisesOf(u.customExercises ?? [], u.exerciseEdits ?? {}).map((e) => [e.id, e]))),
-    routines: withoutStarters(u.routines ?? [], u.workouts ?? []),
+    // before 8 a workout had no object of its own: each takes one, in order
+    routines: withObjects(withoutStarters(u.routines ?? [], u.workouts ?? [])),
     programmes: u.programmes ?? [],
     training: u.training ?? [],
     // before 4, a phone that hadn't synced said 'sample' and showed sample data; now it shows only what you log
@@ -166,7 +168,7 @@ export function upgrade(u: UserData): UserData {
 
 function pickUser(s: State): UserData {
   return {
-    version: 7,
+    version: 8,
     profile: s.profile,
     matches: s.matches,
     hiddenMatchIds: s.hiddenMatchIds,
@@ -292,7 +294,11 @@ export const useStore = create<State>()((set, get) => ({
 
   setDoneWith: (exerciseId, workoutId, equipment) => set((s) => ({ workouts: doneWith(s.workouts, exerciseId, workoutId, equipment) })),
 
-  saveRoutine: (r) => set((s) => ({ routines: s.routines.some((x) => x.id === r.id) ? s.routines.map((x) => (x.id === r.id ? r : x)) : [...s.routines, r] })),
+  // a new workout takes an object none of the others has
+  saveRoutine: (r) =>
+    set((s) => ({
+      routines: s.routines.some((x) => x.id === r.id) ? s.routines.map((x) => (x.id === r.id ? r : x)) : [...s.routines, { ...r, object: r.object ?? freeObject(s.routines) }],
+    })),
 
   // a workout that goes leaves the programmes it was in too
   deleteRoutine: (id) =>

@@ -273,14 +273,21 @@ export function beltCard(lifts: BeltLift[], bodyKg?: number): BeltCard {
   return { rows, rounds, turns, shared, on: (k) => put(k)[0], warmups, drops, last }
 }
 
-/** A card of `n` exercises starting at `first`, moved up or down as one: the exercise above goes under it, or the one below over it. */
-export function moveCard<T extends { superset?: string }>(list: T[], first: number, n: number, d: -1 | 1): T[] {
-  const last = first + n - 1
-  if (first < 0 || (d < 0 ? first === 0 : last >= list.length - 1)) return list
-  const out = [...list]
-  if (d < 0) out.splice(last, 0, ...out.splice(first - 1, 1))
-  else out.splice(first, 0, ...out.splice(last + 1, 1))
-  return tidySupersets(out)
+/**
+ * A card of `n` exercises starting at `first`, moved up past the card above it, which has `above` of them. A superset
+ * stays whole: its top card takes the rest of it along, and one that's above is passed as one. Only a card further
+ * down a superset goes past just its neighbour, inside it.
+ */
+export function moveUp<T extends { superset?: string }>(list: T[], first: number, n: number, above: number): T[] {
+  if (first < above) return list
+  const together = (i: number) => !!list[i]?.superset && list[i].superset === list[i + 1]?.superset
+  let from = first - above
+  let to = first + n
+  if (!together(first - 1)) {
+    while (together(from - 1)) from--
+    while (together(to - 1)) to++
+  }
+  return [...list.slice(0, from), ...list.slice(first, to), ...list.slice(from, first), ...list.slice(to)]
 }
 
 /** A card of `n` exercises starting at `first`, apart again: a card each, no longer done in turns with each other. */
@@ -289,6 +296,31 @@ export function splitCard<T extends { superset?: string }>(list: T[], first: num
   // from the last link back, so each split leaves the ones above it joined until their turn
   for (let i = first + n - 2; i >= first && first >= 0; i--) if (out[i].superset && out[i].superset === out[i + 1]?.superset) out = toggleSuperset(out, i, newKey)
   return out
+}
+
+/**
+ * An exercise taken out of the logger, put back as it was in `before` (the workout as it was when it went): beside the
+ * nearest of the ones it was done in turns with, joined to it again, or with none of them left, where it was. It never
+ * comes between two others that are done in turns. What's happened since stays: sets ticked, a lift added, a card moved.
+ * Nothing changes if it's already back, or if the next workout has been started since.
+ */
+export function putBack<W extends { id: string; exercises: { id: string; superset?: string }[] }>(now: W, before: W, id: string): W {
+  const at = before.exercises.findIndex((e) => e.id === id)
+  if (now.id !== before.id || at < 0 || now.exercises.some((e) => e.id === id)) return now
+  const back = before.exercises[at]
+  const out = [...now.exercises]
+  const mates = before.exercises.flatMap((e, i) => {
+    const place = back.superset && e.superset === back.superset ? out.findIndex((x) => x.id === e.id) : -1
+    return place < 0 ? [] : [{ place, above: i < at }]
+  })
+  const mate = mates.findLast((m) => m.above) ?? mates[0]
+  // the one left on its own had dropped the superset; one that's been joined to another since brings this one into that
+  const superset = (mate && out[mate.place].superset) ?? back.superset
+  if (mate) out[mate.place] = { ...out[mate.place], superset }
+  let to = mate ? mate.place + (mate.above ? 1 : 0) : Math.min(at, out.length)
+  while (out[to]?.superset && out[to].superset !== superset && out[to].superset === out[to - 1]?.superset) to++
+  out.splice(to, 0, { ...back, superset })
+  return { ...now, exercises: tidySupersets(out) }
 }
 
 /**
