@@ -39,7 +39,7 @@ const AGREE = 0.15
 /** how far one run may get ahead of the other at the same place, beyond a steady drift: more is a detour (m) */
 const DETOUR_M = 150
 /** slower than this (m/s) is standing still: waiting for GPS, at a crossing. Ghosts race on moving time, so stops don't count */
-const MOVING = 0.8
+export const MOVING = 0.8
 /** ghosts raced at once, and courses offered for one run */
 const GHOSTS = 8
 const COURSES = 3

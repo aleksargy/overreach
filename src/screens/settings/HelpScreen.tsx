@@ -116,13 +116,13 @@ const TOPICS: { key: string; title: string; lines: string[] }[] = [
   },
   {
     key: 'card',
-    title: 'Player card',
+    title: 'Player',
     lines: [
-      'It’s there after three rated games, for the position you’ve played most this season.',
+      'You’re on the Football tab after three rated games, in the position you’ve played most this season.',
       'Pace is your top speeds. Stamina is metres a minute, less for fading late. Work rate is sprints per 10 minutes.',
       'Shooting and Passing are goals and assists a game against what’s normal in the format. Form is your average rating over the last five.',
       'Each game is judged against its own format first, so a goal in 11s counts for more than one in 7s.',
-      'A stat is green from 80 and gold from 90. It says you’re in form when Form is 85 or more.',
+      'A stat is green from 80 and gold from 90. You’re in form when Form is 85 or more.',
     ],
   },
   {

@@ -1333,21 +1333,28 @@ button.cap:active::after {
   opacity: 1;
   transition: transform 0.38s var(--ease);
 }
-/* a pick wider than the screen scrolls: its words fade out in the gutters, where the screen's edge would cut them */
-.seg.pick {
-  height: auto;
-  gap: 0 24px;
-  overflow-x: auto;
-  margin: 0 calc(var(--gut) * -1);
-  padding: 0 var(--gut);
-  scrollbar-width: none;
+/* a pick or a chart wider than the screen slides: it fades out in the gutters, where the screen's edge would cut it */
+.seg.pick,
+.ch.long {
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 var(--gut), #000 calc(100% - var(--gut)), transparent);
   mask-image: linear-gradient(90deg, transparent, #000 var(--gut), #000 calc(100% - var(--gut)), transparent);
 }
-.seg.pick::after {
+.seg.pick,
+.ch .over {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.seg.pick::-webkit-scrollbar,
+.ch .over::-webkit-scrollbar {
   display: none;
 }
-.seg.pick::-webkit-scrollbar {
+.seg.pick {
+  height: auto;
+  gap: 0 24px;
+  margin: 0 calc(var(--gut) * -1);
+  padding: 0 var(--gut);
+}
+.seg.pick::after {
   display: none;
 }
 .seg.pick button {
@@ -1708,6 +1715,22 @@ input[type='range'].feel::-moz-range-thumb {
 .ch {
   width: 100%;
   display: block;
+}
+/* one that can be longer than the screen runs from edge to edge of it, and what slides under the thumb lies over it */
+.ch.wide {
+  position: relative;
+  width: auto;
+  margin: 0 calc(var(--gut) * -1);
+}
+.ch .over {
+  position: absolute;
+  inset: 0;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+}
+.ch .over i {
+  display: block;
+  height: 100%;
 }
 /* a chart made of lines draws in from the left the first time it's on screen */
 /* what's clipped is inside what's watched: something clipped away is never counted as on screen */

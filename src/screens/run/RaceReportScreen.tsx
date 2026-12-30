@@ -72,8 +72,7 @@ export function RaceReportScreen() {
       </Section>
 
       <Section title="Splits" right={`Every ${splitM / 1000} km`}>
-        {/* every split carries its pace while there's room to read them */}
-        <SplitBars speeds={speeds} labels={r.splits.map((s) => String(+(s.toM / 1000).toFixed(1)))} height={190} all={speeds.length <= 10} />
+        <SplitBars speeds={speeds} labels={r.splits.map((s) => String(+(s.toM / 1000).toFixed(1)))} height={190} />
       </Section>
 
       {stream?.hr && (

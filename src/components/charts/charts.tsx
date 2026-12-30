@@ -1,8 +1,9 @@
 import { useCallback, useMemo } from 'react'
-import { pace } from '../../lib/format'
+import { splitPace } from '../../lib/format'
 import { zoneOf } from '../../lib/load'
 import { Drawn, type Draw } from '../light/Drawn'
-import { GLASS, INK, camera, clamp, glass, out3, prism, proj, still, text, type GlassName, type Prism, type Pt } from '../light/engine'
+import { GLASS, INK, clamp, glass, out3, paceWidth, still, text, type GlassName } from '../light/engine'
+import { GUT, rodsOf, rowOf, slidTo } from '../light/rods'
 import { Glow, Orb, useChart, zoneColor } from './primitives'
 
 function downsample(xs: number[], n: number): number[] {
@@ -165,10 +166,10 @@ interface BarsProps {
   height?: number
   /** the rod that's lit brightest: the fastest split, this week */
   highlight?: number
-  /** the highlighted rod's value, over it */
-  valueLabel?: string
-  /** or a value over every rod, when there are few enough to read (a race's splits) */
+  /** a value over each rod that has one */
   valueLabels?: (string | null)[]
+  /** how wide the widest of those is, in a row where they have to keep apart: one too long for the screen slides, and opens on the highlight */
+  valueWidth?: number
   /** what a rod with nothing lit stands for, when not 0: splits are told apart from the slowest down */
   min?: number
   /** what a rod lit to its top stands for, when not the highest value shown: a rating is read on one scale from game to game */
@@ -176,68 +177,45 @@ interface BarsProps {
 }
 
 /** Rods of glass in a row, each lit as far as its value. */
-export function Bars({ values, labels, glass: made = 'cyan', height = 120, highlight, valueLabel, valueLabels, min = 0, max }: BarsProps) {
+export function Bars({ values, labels, glass: made = 'cyan', height = 120, highlight, valueLabels, valueWidth, min = 0, max }: BarsProps) {
+  const n = values.length
   const draw = useCallback<Draw>(
-    (g, w, h, e) => {
-      const n = values.length
+    (g, w, h, e, at) => {
       if (!n) return
-      const padB = labels ? 34 : 10
-      const padT = valueLabel || valueLabels ? 26 : 12
       const hi = Math.max(max ?? Math.max(...values), min + 1e-9)
-      const D = 30
-      const ppu = (w - 20) / n
-      const c = camera({ rx: 0.15, ry: -0.17, d: D, f: D * ppu, x: w / 2, y: h - padB })
-      const Hm = (h - padT - padB) / ppu
-      const bw = clamp(0.36 - n * 0.008, 0.2, 0.3)
-      const rods: { i: number; full: Prism; core: Prism; foot: Pt; head: Pt; top: Pt }[] = []
-      values.forEach((v, i) => {
-        const x = i - (n - 1) / 2
-        const k = still() ? 1 : out3(e * 1.7 - (i / n) * 0.7)
-        const hh = Hm * clamp((v - min) / (hi - min || 1))
-        rods.push({
-          i,
-          full: prism(c, [x, 0, 0], [x, -Hm, 0], [bw, 0, 0], [0, 0, bw]),
-          core: prism(c, [x, -0.02, 0], [x, -Math.max(0.06, hh * k), 0], [bw * 0.56, 0, 0], [0, 0, bw * 0.56]),
-          foot: proj(c, [x, 0, 0]),
-          head: proj(c, [x, -hh * k, 0]),
-          top: proj(c, [x, -Hm, 0]),
-        })
-      })
-      for (const r of [...rods].sort((a, b) => b.full.z - a.full.z)) {
+      const lit = values.map((v, i) => clamp((v - min) / (hi - min || 1)) * (still() ? 1 : out3(e * 1.7 - (i / n) * 0.7)))
+      const rods = rodsOf(lit, { w, h, over: valueLabels ? 26 : 12, under: labels ? 34 : 10 }, valueWidth, at)
+      for (const r of rods) {
         const on = r.i === highlight
         const name = Array.isArray(made) ? (made[r.i] ?? 'cyan') : made
-        glass(g, r.full, { ...GLASS[name], k: on ? 1.4 : 0.8, core: values[r.i] > min ? r.core : null, heat: on ? 1.25 : 1, plain: n > 12 })
+        glass(g, r.full, { ...GLASS[name], k: on ? 1.4 : 0.8, core: values[r.i] > min ? r.core : null, heat: on ? 1.25 : 1, plain: !valueWidth && n > 12 })
       }
       for (const r of rods) {
         const on = r.i === highlight
-        const l = labels?.[r.i]
-        if (l) text(g, l, r.foot[0], r.foot[1] + 22, { a: 'center', s: 13, c: on ? INK.lit : INK.quiet })
-        const over = valueLabels ? valueLabels[r.i] : on ? valueLabel : undefined
-        // a value on every rod sits over the glass, in one row; a single one sits on what it's the height of
-        const at = valueLabels ? r.top : r.head
-        if (over && e >= 1) text(g, over, at[0], at[1] - 9, { a: 'center', s: 13, w: on ? 700 : 600, c: on ? INK.lit : INK.fg2 })
+        const under = labels?.[r.i]
+        const over = valueLabels?.[r.i]
+        if (under) text(g, under, r.foot[0], r.foot[1] + 22, { a: 'center', s: 13, c: on ? INK.lit : INK.quiet })
+        if (over && e >= 1) text(g, over, r.top[0], r.top[1] - 9, { a: 'center', s: 13, w: on ? 700 : 600, c: on ? INK.lit : INK.fg2 })
       }
     },
-    [values, labels, made, highlight, valueLabel, valueLabels, min, max],
+    [values, n, labels, made, highlight, valueLabels, valueWidth, min, max],
   )
-  return <Drawn draw={draw} height={height} />
+  const slide = (w: number) => ({ by: rowOf(n, w - 2 * GUT, valueWidth).slide, to: slidTo(highlight ?? 0, n, w, valueWidth!) })
+  return <Drawn draw={draw} height={height} slide={valueWidth ? slide : undefined} />
 }
 
-/**
- * A run's splits as rods, each lit further the faster it was, the fastest brightest with its pace over it. With `all`
- * every split carries its pace. `speeds` are in metres a second.
- */
-export function SplitBars({ speeds, labels, height, all }: { speeds: number[]; labels: (string | null)[]; height: number; all?: boolean }) {
-  const best = Math.max(...speeds)
+/** A run's splits as rods, each with its pace over it and lit further the faster it was, the fastest brightest. `speeds` are in metres a second. */
+export function SplitBars({ speeds, labels, height }: { speeds: number[]; labels: (string | null)[]; height: number }) {
+  const paces = speeds.map(splitPace)
   const slowest = 1000 / Math.min(...speeds)
   return (
     <Bars
       values={speeds}
       labels={labels}
       height={height}
-      highlight={speeds.indexOf(best)}
-      valueLabel={pace(best)}
-      valueLabels={all ? speeds.map((v) => pace(v)) : undefined}
+      highlight={speeds.indexOf(Math.max(...speeds))}
+      valueLabels={paces}
+      valueWidth={Math.max(...paces.map((p) => (p ? paceWidth(p) : 0)))}
       // the slowest split still has something lit: the rods are told apart from 40 s a km slower than it
       min={1000 / (slowest + 40)}
     />

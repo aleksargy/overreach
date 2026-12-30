@@ -196,7 +196,7 @@ function Splits({ a }: { a: Activity }) {
   if (laps.length < 2) return null
   return (
     <Section title="Splits" right={km && 'Every km'}>
-      <SplitBars speeds={laps.map((l) => l.avgSpeed!)} labels={laps.map((_, i) => (laps.length > 12 && i % 2 ? null : String(i + 1)))} height={170} />
+      <SplitBars speeds={laps.map((l) => l.avgSpeed!)} labels={laps.map((_, i) => String(i + 1))} height={170} />
     </Section>
   )
 }

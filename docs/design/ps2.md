@@ -115,7 +115,7 @@ What a session's object is says something (`src/lib/objects.ts`): a run is a sho
 Light on the dark, with no grids and no axes; a label only where it's needed, at 13 px.
 
 - **A line** is a line of light: thin and bright over a wide faint glow, in the tab's colour, ending in an orb at the latest reading (`TrendChart`, `StreamChart`, `GapChart`, `Sparkline`). Heart rate is coloured by zone as it goes.
-- **Bars** are glass rods standing on the dark, the one that matters lit brighter with its value over it (`Bars`).
+- **Bars** are glass rods standing on the dark, the one that matters lit brighter with its value over it (`Bars`). A run's splits each have their pace over them (`SplitBars`). About ten fit across the phone; a longer run's row slides under a thumb, fading out in the gutters as the workouts to pick from do. It opens on the fastest km, running along to it from the first as it comes on screen.
 - **Shares of a whole** are a line of light cut into its parts (`Tube`, `ZoneBar`).
 - **A set** is a cube of glass (`components/ui/Cube.tsx`): glass until it's done, lit once it is, yellow for a best. Side by side they're a lift's sets, and as columns as tall as their weight they show a pyramid stepping down or a ramp stepping up.
 - **A route** is a line of light coloured by zone, a ring where it started and an orb where it finished (`RouteArt`); every run on one map is each route faint, adding up where they share a street, with a light where most start (`RunMapDrawing`, and the full-screen map).

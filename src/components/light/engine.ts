@@ -303,6 +303,9 @@ export function text(g: CanvasRenderingContext2D, s: string, x: number, y: numbe
   g.fillText(s, x, y)
 }
 
+/** How wide a pace is at 13 px, bold or not: the app's figures are all one width, a colon about half of it. */
+export const paceWidth = (p: string) => (p.length - 1) * 8.4 + 4.6
+
 /**
  * What's written on a canvas, which can't read the stylesheet's variables: the page and its type (`fg`, `fg-2`,
  * `fg-3`), `gold` and the paler colour of the tabs that write in theirs, the same as in styles/index.css, with

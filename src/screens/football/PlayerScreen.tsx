@@ -79,10 +79,10 @@ export function PlayerScreen() {
     <Screen
       hue="football"
       back
-      title={name || 'Player card'}
+      title={name || 'Player'}
       sub={
         <>
-          {name ? `Player card · season ${s.label}` : `Season ${s.label}`}
+          {name ? `Player · season ${s.label}` : `Season ${s.label}`}
           {w.mode === 'sample' && <SampleBadge />}
         </>
       }

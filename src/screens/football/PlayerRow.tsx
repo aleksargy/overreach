@@ -9,13 +9,6 @@ import { kitOf } from '../../lib/kit'
 export function PlayerRow({ card, kit }: { card: PlayerCard; kit?: Kit }) {
   const worn = useMemo(() => kitOf(kit), [kit])
   return (
-    <Row
-      to="/football/player"
-      lead={<FigStill kit={worn} />}
-      title="Player card"
-      sub={POSITIONS.find((p) => p.key === card.position)?.label}
-      value={card.overall}
-      valueClass="gold"
-    />
+    <Row to="/football/player" lead={<FigStill kit={worn} />} title="Player" sub={POSITIONS.find((p) => p.key === card.position)?.label} value={card.overall} valueClass="gold" />
   )
 }
